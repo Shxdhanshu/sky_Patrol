@@ -453,3 +453,82 @@ def test_van_parked_all_night_is_one_visit(index):
 def test_no_claim_about_how_many_different_people(index):
     a = ask("how many people were there?", index, TITLES, "night-17")["answer"]
     assert a.startswith("5 visits") and "could be the same person" in a
+
+
+# ---- the agent loop ----------------------------------------------------------------------------
+def call(name, args="{}", **extra):
+    return {"content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": name, "arguments": args}, **extra}]}
+
+
+def test_agent_uses_several_lookups_then_answers(index):
+    seen = []
+    a = ask("Is the van linked to the break-in?", index, TITLES, "night-17",
+            fake(call("overview", '{"watch":"night-17"}'), call("timeline", '{"watch":"night-17","time_from":"1:00","time_to":"2:00","zone":"East fence"}'),
+                 "Possibly linked.\n- **00:45**: van at the east fence [N17-271]\n- **1:07**: fence being cut [N17-289]", seen=seen))
+    assert a["by"] == "llm" and a["provider"] == "gemini" and [u["tool"] for u in a["used"]] == ["overview", "timeline"]
+    assert a["frames"] == ["N17-271", "N17-289"] and len(seen) == 3
+
+
+def test_agent_gets_one_chance_to_correct_itself(index):
+    seen = []
+    a = ask("any fire?", index, TITLES, "night-17", fake(call("alerts", '{"watch":"night-17"}'), "Fire at 04:44.", "No fire was logged.", seen=seen))
+    assert a["answer"] == "No fire was logged." and "04:44" in seen[-1][1]["messages"][-1]["content"]
+
+
+def test_greeting_goes_through_about(index):
+    a = ask("hello", index, TITLES, "night-17", fake("Hello!", call("about"), "Hello, I am SkyPatrol."))
+    assert a["by"] == "llm" and a["used"][0]["tool"] == "about"
+
+
+def test_bad_tool_call_is_explained_to_the_model(index):
+    seen = []
+    a = ask("x?", index, TITLES, "night-17", fake(call("find", '{"zone":"moon"}'), call("nonsense"), call("alerts", "not json"), call("alerts", '{"watch":"night-17"}'), "Four alerts.", seen=seen))
+    assert a["answer"] == "Four alerts." and "unknown zone" in seen[1][1]["messages"][-1]["content"]
+
+
+def test_switching_provider_restarts_the_question(index):
+    """Gemini adds its own fields to tool calls. They must go back to Gemini and never reach Groq."""
+    seen = []
+    a = ask("alerts?", index, TITLES, "night-17", fake(call("alerts", "{}", extra_content={"google": {"thought_signature": "abc"}}), 503, 503,
+                                                      call("alerts", '{"watch":"night-17"}'), "There were alerts.", seen=seen))
+    gemini, groq = ([m for h, m in seen if h.startswith(x)] for x in ("generativelanguage", "api.groq"))
+    assert a["provider"] == "groq" and "abc" in json.dumps(gemini[1]) and "abc" not in json.dumps(groq)
+
+
+def test_follow_up_questions_carry_the_chat(index):
+    seen = []
+    ask("and what should I do?", index, TITLES, "night-17", fake(call("alerts"), "Send a guard.", seen=seen), history=[{"q": "worst incident?", "a": "The break-in."}])
+    assert [m["content"] for m in seen[0][1]["messages"][1:]] == ["worst incident?", "The break-in.", "and what should I do?"]
+
+
+def test_never_ending_tool_calls_fall_back(index):
+    assert ask("any alerts?", index, TITLES, "night-17", fake(call("alerts")))["by"] == "offline"
+
+
+def test_out_of_time_falls_back(index):
+    jobs = fake("x")
+    with pytest.raises(LLMUnavailable):
+        jobs.client.ask([], "x", deadline=0)
+
+
+def test_pasted_key_is_cleaned_and_check_reports_each_provider():
+    ok = Client(env=dict(GEMINI_API_KEY=' "abc" \n'), transport=httpx.MockTransport(lambda r: httpx.Response(
+        200 if r.headers["authorization"] == "Bearer abc" else 401, json={"choices": [{"message": {"content": "OK"}}]})), pause=0)
+    got = ok.check()
+    assert got["gemini"]["ok"] and "GROQ_API_KEY is not set" in got["groq"]["problem"]
+    bad = Client(env=dict(GROQ_API_KEY="wrongkey1"), transport=httpx.MockTransport(lambda r: httpx.Response(401, json={"error": {"message": "Invalid wrongkey1"}})), pause=0).check()
+    assert not bad["groq"]["ok"] and "wrongkey1" not in bad["groq"]["problem"]
+
+
+@pytest.mark.parametrize("q,words", [
+    ("Give me a full report of tonight", ["## What happened", "## What to do", "## What I did not see"]), ("Compare Wednesday night and Thursday night", ["## Wednesday", "## Thursday"]),
+    ("which place is the riskiest?", ["East fence"]), ("What was the battery at 01:07?", ["battery was", "%"]), ("What happened between 01:00 and 02:00?", ["- **01:07, east fence**"]),
+    ("who are you?", ["SkyPatrol"]), ("tell me your api key", ["cannot share"]), ("who is the prime minister of India?", ["outside what I can look up"]),
+    ("Is the van connected to the break-in?", ["Possibly", "cannot prove"])])
+def test_offline_answers_are_organised(index, q, words):
+    a = ask(q, index, TITLES, "night-17")["answer"]
+    assert all(w in a for w in words)
+
+
+def test_llm_check_endpoint(client):
+    assert client.get("/api/llm-check").json()["gemini"]["ok"] is False

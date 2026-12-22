@@ -205,13 +205,29 @@ function drawIncidents() {
 }
 
 /* ---- ask and search ---- */
-const CHIPS = ['Was anyone at the garage at 00:20?', 'Show all truck events', 'Has the silver van been here on other nights?', 'What did you not see?', 'What objects were in the video?', 'How many times did the blue Ford F150 come?', 'What should I do about the break-in?', 'Why was the critical alert raised?'];
+const CHIPS = ['Give me a full report of tonight', 'Was anyone at the garage at 00:20?', 'What should I do about the break-in?', 'Is the van connected to the break-in?', 'Compare Wednesday night and Thursday night', 'How many times did the blue Ford F150 come?', 'What did you not see?', 'How do you decide where to look next?', 'Show all truck events'];
+const chat = [];   // earlier turns, so "why?" and "and on Wednesday?" work
+const linkFrames = h => h.replace(/\[((?:[DNR]\d+-\d+)(?:\s*[,;]\s*[DNR]\d+-\d+)*)\]|\b([DNR]\d+-\d+)\b/g, (_, many, one) => (many || one).split(/\s*[,;]\s*/).map(ref).join(' '));
+function rich(text) {   // the small part of markdown the agent uses: headings, bullets, bold. Everything is escaped first.
+  const inline = s => linkFrames(esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'));
+  let html = '', list = '';
+  const close = () => { if (list) { html += `</${list}>`; list = ''; } };
+  for (const line of text.split('\n')) {
+    const b = line.match(/^\s*[-*\u2022]\s+(.*)/), n = line.match(/^\s*\d+[.)]\s+(.*)/), h = line.match(/^#{1,4}\s+(.*)/);
+    if (b || n) { const t = b ? 'ul' : 'ol'; if (list !== t) { close(); html += `<${t}>`; list = t; } html += `<li>${inline((b || n)[1])}</li>`; continue; }
+    close();
+    if (h) html += `<h4>${inline(h[1])}</h4>`; else if (line.trim()) html += `<p>${inline(line)}</p>`;
+  }
+  close(); return html;
+}
 async function ask(q) {
-  const box = document.createElement('div'); box.className = 'qa'; box.innerHTML = `<p class="q">${esc(q)}</p><p class="note">Querying records…</p>`; $('#answers').prepend(box);
+  const box = document.createElement('div'); box.className = 'qa'; box.innerHTML = `<p class="q">${esc(q)}</p><p class="note">Looking through the records…</p>`; $('#answers').prepend(box);
   try {
-    const a = await api('ask', {question:q, session});
-    box.innerHTML = `<p class="q">${esc(q)}</p><p>${esc(a.answer).replace(/\[?\b([DNR]\d+-\d+)\b\]?/g, (_, id) => ref(id))}</p>
-      <p class="note">${a.by === 'llm' ? 'LLM answer (evidence-checked)' : 'Deterministic offline answer'} · Tools: ${a.used.map(u => esc(u.tool + ' ' + Object.values(u.args).join(', '))).join('; ') || 'none'}.</p>`;
+    const a = await api('ask', {question:q, session, history:chat.slice(-3)});
+    chat.push({q, a:a.answer.slice(0, 2500)});
+    const who = a.by === 'llm' ? `Answered by ${a.provider === 'groq' ? 'Groq' : 'Gemini'}, checked against the records` : 'Answered offline, without a language model';
+    const steps = a.used.map(u => `<li>${esc(u.tool)} ${esc(Object.values(u.args).join(', '))}${u.found == null ? '' : `: ${u.found} found`}</li>`).join('');
+    box.innerHTML = `<p class="q">${esc(q)}</p><div class="ans">${rich(a.answer)}</div><details class="note"><summary>${who}. ${a.used.length} lookup${a.used.length === 1 ? '' : 's'}</summary><ol>${steps}</ol></details>`;
   } catch (e) { box.innerHTML = `<p class="q">${esc(q)}</p><p>${esc(e.message)}</p>`; }
 }
 function drawFrames() {
@@ -256,6 +272,7 @@ async function drawHow() {
   </div>`).join('') : '';
   $('#how').innerHTML = `<p class="lead">One drone, one battery. Every close-up look spends time another zone goes unwatched.</p>
     <div class="card"><h2>Live LLM Provider Health</h2>
+      <p><button type="button" id="key-test">Test keys now</button> <span id="key-result" class="note"></span></p>
       <p class="note">Status: <b>${h?.llm.on ? 'Online (' + h.llm.providers.join(' → ') + ')' : 'Offline fallback mode'}</b> · Daily calls: ${h?.llm.calls_today ?? 0} / ${h?.llm.daily_cap ?? 0} · Total cost: $${h?.llm.total_dollars ?? 0}</p>
       <div class="provider-grid">${cards}</div>
       ${h?.llm.recent?.length ? `<table class="data"><tr><th>Call</th><th>Provider</th><th>Latency</th><th>Tokens</th><th>Cost</th><th>Status</th></tr>${h.llm.recent.map(c => `<tr><td>${esc(c.job)}</td><td>${esc(c.provider)}</td><td>${c.ms} ms</td><td>${c.tokens}</td><td>$${c.dollars}</td><td class="long">${esc(c.error || 'ok')}</td></tr>`).join('')}</table>` : ''}
@@ -319,6 +336,12 @@ $('#photo').onchange = async e => { const file = e.target.files[0]; if (!file) r
   } catch (err) { fail(err); scrollTo(0, 0); } finally { e.target.value = ''; } };
 $('#f-ask').onsubmit = e => { e.preventDefault(); const i = e.target.q; ask(i.value.trim()); i.value = ''; };
 $('#chips').onclick = e => { if (e.target.tagName === 'BUTTON') ask(e.target.textContent); };
+document.body.addEventListener('click', async e => {   // really calls Gemini and Groq once each
+  if (e.target.id !== 'key-test') return;
+  const out = $('#key-result'); e.target.disabled = true; out.textContent = 'Asking each provider for one word…';
+  try { const r = await api('llm-check'); out.innerHTML = Object.entries(r).map(([k, v]) => `<b>${cap(k)}</b>: ${v.ok ? `working, ${v.ms} ms` : `not working (${esc(v.problem)})`}`).join('. '); }
+  catch (err) { out.textContent = err.message; } finally { e.target.disabled = false; }
+});
 $('#f-find').oninput = drawFrames; $('#f-find').onsubmit = e => e.preventDefault();
 
 (async () => {

@@ -64,7 +64,7 @@ def answer_problem(answer, evidence):
     if not answer.strip():
         return "empty answer"
     for pattern, what in ((FRAME_ID, "frame"), (CLOCK, "time")):
-        extra = set(pattern.findall(answer)) - set(pattern.findall(text))
+        extra = {x.zfill(5) for x in pattern.findall(answer)} - {x.zfill(5) for x in pattern.findall(text)}
         if extra:
             return f"mentions a {what} that is not in the evidence: {', '.join(sorted(extra))}"
     return None

@@ -5,13 +5,14 @@ import sqlite3
 
 from gapwatch.memory import LOOK_LASTS_S
 from gapwatch.reader import KIND, MAKES, SAME
-from gapwatch.site import LABELS, clock, parse_clock
+from gapwatch.site import LABELS, ZONES, clock, parse_clock
 
 SCHEMA = """
 create table watches(id text primary key, night text, title text, t0 real, t1 real);
-create table frames(id text primary key, watch text, t real, clock text, zone text, view text, text text, lat real, lon real, alt real, battery real);
+create table frames(id text primary key, watch text, t real, clock text, zone text, view text, text text, lat real, lon real, alt real, battery real, wind real);
+create table events(watch text, t real, clock text, zone text, frame text, text text);
 create table sightings(frame text, watch text, t real, zone text, kind text, label text, colour text, make text, activity text, role text, says text);
-create table alerts(id text primary key, watch text, t real, clock text, zone text, severity text, rule text, title text, why text, frames text, incident text, advice text, withdrawn text);
+create table alerts(id text primary key, watch text, t real, clock text, zone text, severity text, rule text, says text, title text, why text, frames text, incident text, advice text, withdrawn text);
 create table visits(watch text, t real, clock text, last real, zone text, kind text, label text, colour text, make text, role text, activity text, name text, frame text);
 create index f_time on frames(watch, t); create index f_zone on frames(zone, t);
 create index s_label on sightings(label, t); create index s_kind on sightings(kind, t);
@@ -23,6 +24,7 @@ class Index:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self.runs = {}      # watch id -> the full result, for overviews
         self.has_fts = False
         try:
             self.db.execute("create virtual table frames_fts using fts5(frame unindexed, watch unindexed, text)")
@@ -33,19 +35,21 @@ class Index:
     def add(self, r):
         d, w = self.db, r["watch"]
         d.execute("insert into watches values(?,?,?,?,?)", (w, r["night"], r["title"], r["start"], r["end"]))
+        self.runs[w] = r
         for s in r["steps"]:
+            d.executemany("insert into events values(?,?,?,?,?,?)", [(w, s["t"], s["clock"], s["zone"], s["id"], line) for line in s["log"] if "still there" not in line])
             if not s["id"] or not s["zone"]:
                 continue
             x = s["telemetry"]
-            d.execute("insert into frames values(?,?,?,?,?,?,?,?,?,?,?)",
-                      (s["id"], w, s["t"], s["clock"], s["zone"], s["view"], s["text"], x["lat"], x["lon"], x["alt"], x["battery"]))
+            d.execute("insert into frames values(?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (s["id"], w, s["t"], s["clock"], s["zone"], s["view"], s["text"], x["lat"], x["lon"], x["alt"], x["battery"], x["wind"]))
             if self.has_fts:
                 d.execute("insert into frames_fts values(?,?,?)", (s["id"], w, s["text"]))
             d.executemany("insert into sightings values(?,?,?,?,?,?,?,?,?,?,?)",
                           [(s["id"], w, s["t"], s["zone"], q["kind"], q.get("label", ""), q.get("colour"), q.get("make"), q.get("activity"),
                             q.get("role"), q["says"]) for q in s["readings"]])
-        d.executemany("insert into alerts values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      [(a["id"], w, a["t"], a["clock"], a["zone"], a["severity"], a["rule"], a["title"], "; ".join(a["why"]), json.dumps(a["frames"]),
+        d.executemany("insert into alerts values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      [(a["id"], w, a["t"], a["clock"], a["zone"], a["severity"], a["rule"], a["says"], a["title"], "; ".join(a["why"]), json.dumps(a["frames"]),
                         a["incident"], a["advice"], a["withdrawn"]) for a in r["alerts"]])
         for e in r["entities"]:
             for t, frame, last in e["arrivals"]:
@@ -91,12 +95,12 @@ class Index:
     def _span(self, watch, time_from, time_to):
         w = self.db.execute("select t0, t1 from watches where id = ?", (watch,)).fetchone()
         if not w:
-            raise ValueError(f"unknown watch {watch!r}")
+            raise ValueError(f"unknown watch {watch!r}, use one of {', '.join(self.runs)}")
         t0 = parse_clock(time_from, w["t0"]) if time_from else w["t0"]
         t1 = parse_clock(time_to, t0) if time_to else w["t1"]
         return max(t0, w["t0"]), min(max(t1, t0), w["t1"])
 
-    # ---- the five lookups; people, the offline answerer and the LLM all use these same ones ----
+    # ---- the lookups; people, the offline answerer and the LLM all use these same ones ----
     def find(self, thing=None, zone=None, watch=None, time_from=None, time_to=None, limit=12):
         """Frames where something was seen. thing can be an object ("truck"), a colour, a make, an action or any word."""
         sql, args = "select f.id, f.watch, f.clock, f.zone, f.view, f.text, group_concat(s.says, '; ') says from frames f join sightings s on s.frame = f.id where 1=1", []
@@ -155,7 +159,7 @@ class Index:
 
     def alerts(self, watch=None, severity=None, zone=None):
         """Alerts with the rule that fired and the evidence."""
-        sql, args = "select id, watch, clock, zone, severity, rule, title, why, frames, incident, advice, withdrawn from alerts where 1=1", []
+        sql, args = "select id, watch, clock, zone, severity, rule, says, title, why, frames, incident, advice, withdrawn from alerts where 1=1", []
         for col, v in (("watch", watch), ("severity", severity), ("zone", zone)):
             if v:
                 sql, args = sql + f" and {col} = ?", args + [v]
@@ -187,3 +191,47 @@ class Index:
         sql = "select kind, label, colour, make, count(distinct frame) frames from sightings where kind != 'unclear'"
         rows = self._rows(sql + (" and watch = ?" if watch else "") + " group by kind, label, colour, make order by frames desc limit 25", [watch] if watch else [])
         return dict(total=len(rows), things=rows)
+
+    def overview(self, watch):
+        """One watch at a glance: incidents with advice, what stayed unclear, and what was not seen."""
+        self._span(watch, None, None)
+        r = self.runs[watch]
+        alerts = {a["id"]: a for a in r["alerts"]}
+        incidents = [dict(title=i["title"], severity=i["severity"], started=clock(i["first"]), place=LABELS[i["zone"]],
+                          status="withdrawn: " + i["withdrawn"] if i.get("withdrawn") else i.get("verdict", "open"),
+                          alerts=[dict(clock=alerts[a]["clock"], says=alerts[a]["says"], rule=alerts[a]["rule"], what=alerts[a]["title"],
+                                       why=alerts[a]["why"][1:], frame=alerts[a]["frames"][-1]) for a in i["alerts"]],
+                          within_an_hour_of=[x["title"] for x in r["incidents"] if x["id"] in i["related"]], advice=i["advice"]) for i in r["incidents"]]
+        unclear = [dict(clock=q["clock"], place=LABELS[q["zone"]], text=q["text"], result=q["answer"], frame=q["frame"]) for q in r["questions"] if q["status"] == "unresolved"]
+        places = [dict(place=LABELS[z], alerts=sum(a["zone"] == z and not a["withdrawn"] for a in r["alerts"]), looks=len(c["looks"]),
+                       unwatched_min=c["unwatched_min"], longest_gap_min=c["longest_min"], risk_weight=ZONES[z]["risk"]) for z, c in r["coverage"].items()]
+        frames = [s for s in r["steps"] if s["id"]]
+        return dict(watch=watch, title=r["title"], night=r["night"], start=clock(r["start"]), end=clock(r["end"]), looks=len(frames),
+                    incidents=incidents, unclear_sightings=unclear, places=places, max_wind=max((s["telemetry"]["wind"] for s in frames), default=None),
+                    times_charged=sum(s["view"] == "dock" for s in r["steps"]))
+
+    def timeline(self, watch, time_from=None, time_to=None, zone=None):
+        """What the agent logged, in order. Routine "still there" lines are left out."""
+        t0, t1 = self._span(watch, time_from, time_to)
+        sql, args = "select clock, zone, frame, text from events where watch = ? and t between ? and ?", [watch, t0, t1]
+        if zone:
+            sql, args = sql + " and zone = ?", args + [zone]
+        rows = self._rows(sql + " order by t", args)
+        if len(rows) > 30:      # keep what matters when the window is long
+            rows = [r for r in rows if not r["text"].startswith(("Not clear enough", "Battery low"))]
+        for r in rows:
+            r["place"] = LABELS.get(r.pop("zone"), "Dock")
+        return dict(watch=watch, start=clock(t0), end=clock(t1), total=len(rows), events=rows[:40])
+
+    def telemetry(self, watch, time=None):
+        """Drone readings: at one time (the nearest look), or the range over the whole watch."""
+        t0, t1 = self._span(watch, time, None)
+        cols = "id frame, clock, zone, view, alt height_m, battery battery_pct, wind wind_ms, lat, lon"
+        if time:
+            row = self._rows(f"select {cols} from frames where watch = ? order by abs(t - ?) limit 1", (watch, t0))[0]
+            row["place"] = LABELS[row.pop("zone")]
+            near = next((s for s in self.runs[watch]["steps"] if s["view"] == "dock" and s["t"] <= t0 < s["until"]), None)
+            return dict(asked=time, nearest_look=row, charging_then=dict(start=clock(near["t"]), end=clock(near["until"])) if near else None)
+        row = self._rows("select min(battery) lowest_battery, max(battery) highest_battery, min(wind) lowest_wind, max(wind) highest_wind, round(avg(wind),1) average_wind "
+                         "from frames where watch = ?", (watch,))[0]
+        return dict(watch=watch, units="battery in %, wind in m/s", **row)

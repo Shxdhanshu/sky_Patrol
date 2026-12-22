@@ -76,23 +76,27 @@ class Client:
         if env is None:
             load_dotenv()
         self.env = os.environ if env is None else env
-        self.http = httpx.Client(timeout=float(self.env.get("LLM_TIMEOUT_S", 15)), transport=transport)
+        self.http = httpx.Client(timeout=float(self.env.get("LLM_TIMEOUT_S") or 15), transport=transport)
         self.pause = pause
-        self.daily_cap = int(self.env.get("LLM_DAILY_CAP", 400))
+        self.daily_cap = int(self.env.get("LLM_DAILY_CAP") or 400)
         self.resting = {}       # provider -> epoch seconds until retry allowed
         self.day, self.today = None, 0
         self.log = []           # ring buffer of recent calls
 
+    def _key(self, name):
+        """A key pasted with spaces, quotes or a line break is the most common setup mistake, so clean it."""
+        return (self.env.get(PROVIDERS[name]["key"]) or "").strip().strip("\"'").strip()
+
     def ready(self, picture=False):
-        order = [p.strip() for p in self.env.get("LLM_ORDER", "gemini,groq").split(",") if p.strip()]
+        order = [p.strip() for p in (self.env.get("LLM_ORDER") or "gemini,groq").split(",") if p.strip()]
         return [
             p for p in order
-            if p in PROVIDERS and self.env.get(PROVIDERS[p]["key"])
+            if p in PROVIDERS and self._key(p)
             and (PROVIDERS[p]["sees_pictures"] or not picture)
         ]
 
     def model_for(self, name):
-        return self.env.get(f"{name.upper()}_MODEL") or PROVIDERS[name]["model"]
+        return (self.env.get(f"{name.upper()}_MODEL") or "").strip() or PROVIDERS[name]["model"]
 
     def status(self):
         names = self.ready()
@@ -123,9 +127,11 @@ class Client:
             recent=self.log[-12:],
         )
 
-    def ask(self, messages, job, tools=None, as_json=False, picture=False):
-        """Try each provider in order, twice each. Returns the assistant message dict."""
-        providers = self.ready(picture)
+    def ask(self, messages, job, tools=None, as_json=False, picture=False, only=None, deadline=None):
+        """Try each provider in order, twice each. Returns the assistant message dict.
+
+        only = use just this provider. deadline = time.time() after which no new request may start."""
+        providers = [p for p in self.ready(picture) if only in (None, p)]
         if not providers:
             raise LLMUnavailable("no API key is set")
         today = time.strftime("%Y-%m-%d")
@@ -138,7 +144,7 @@ class Client:
             if self.resting.get(name, 0) > time.time():
                 continue
             p = PROVIDERS[name]
-            api_key = self.env[p["key"]]
+            api_key = self._key(name)
             body = dict(model=self.model_for(name), messages=messages, temperature=0)
             if tools:
                 body["tools"] = tools
@@ -146,12 +152,16 @@ class Client:
                 body["response_format"] = {"type": "json_object"}
             for attempt in range(2):
                 began = time.time()
+                left = deadline - began if deadline is not None else 60
+                if left < 2:
+                    raise LLMUnavailable("out of time")
                 self.today += 1
                 try:
                     r = self.http.post(
                         p["url"] + "/chat/completions",
                         json=body,
                         headers={"Authorization": f"Bearer {api_key}"},
+                        timeout=min(left, float(self.env.get("LLM_TIMEOUT_S") or 15)),
                     )
                     if r.status_code == 200:
                         data = r.json()
@@ -161,7 +171,9 @@ class Client:
                         self._note(name, job, began, tokens, p["price"])
                         return message
                     problem = f"{name} {_extract_error(r, api_key)}"
-                    again = r.status_code in TRY_AGAIN
+                    # Groq answers 400 when the model writes a broken tool call; asking again usually works
+                    bad_call = r.status_code == 400 and "tool" in problem.lower()
+                    again = r.status_code in TRY_AGAIN or bad_call
                 except (httpx.HTTPError, json.JSONDecodeError, KeyError, IndexError, TypeError) as e:
                     problem, again = f"{name}: {type(e).__name__}", True
                 self._note(name, job, began, (0, 0), p["price"], problem)
@@ -170,6 +182,22 @@ class Client:
                 time.sleep(self.pause * (attempt + 1))
             self.resting[name] = time.time() + 60
         raise LLMUnavailable(problem)
+
+    def check(self):
+        """Send one tiny real request to every provider with a key. A key that is present can still be wrong."""
+        out = {}
+        for name in PROVIDERS:
+            if not self._key(name):
+                out[name] = dict(ok=False, problem=f"{PROVIDERS[name]['key']} is not set on this server")
+                continue
+            self.resting.pop(name, None)
+            began = time.time()
+            try:
+                self.ask([{"role": "user", "content": "Reply with the single word OK."}], "key check", only=name, deadline=began + 12)
+                out[name] = dict(ok=True, model=self.model_for(name), ms=round(1000 * (time.time() - began)))
+            except LLMUnavailable as e:
+                out[name] = dict(ok=False, model=self.model_for(name), problem=str(e))
+        return out
 
     def _note(self, provider, job, began, tokens, price, error=None):
         entry = dict(

@@ -49,9 +49,15 @@ class Session(BaseModel):
     verdicts: dict[str, Literal["confirmed", "false_alarm"]] = Field(default_factory=dict, max_length=60)
 
 
+class Turn(BaseModel):
+    q: str = Field(max_length=300)
+    a: str = Field(max_length=3000)
+
+
 class Question(BaseModel):
     question: str = Field(min_length=2, max_length=300)
     session: Session = Session()
+    history: list[Turn] = Field(default_factory=list, max_length=6)     # earlier questions in this chat, for follow-ups
 
 
 class Picture(BaseModel):
@@ -146,7 +152,7 @@ def api_ask(q: Question, request: Request):
     index, now = Index(), replay(q.session)
     for wid, r in recorded().items():
         index.add(now if wid == q.session.watch else r)
-    return ask(q.question, index, TITLES, q.session.watch, jobs)
+    return ask(q.question, index, TITLES, q.session.watch, jobs, [h.model_dump() for h in q.history])
 
 
 @app.post("/api/summary")
@@ -174,6 +180,13 @@ def api_picture(p: Picture, request: Request):
 @app.get("/api/results")
 def results():
     return json.loads((ROOT / "data/results.json").read_text(encoding="utf-8"))
+
+
+@app.get("/api/llm-check")
+def llm_check(request: Request):
+    """Really calls each provider once. /api/health only shows whether a key is present."""
+    limit(request, "check", 3)
+    return jobs.client.check()
 
 
 @app.get("/api/health")
