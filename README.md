@@ -1,22 +1,29 @@
 # SkyPatrol
 
-**A coverage-aware drone security analyst** built for fixed sites with one drone and one battery.
+**A security drone that knows what it has not seen.** One drone, one battery, seven places to watch.
 
-**[Live Demo → https://skypatrol-rho.vercel.app](https://skypatrol-rho.vercel.app)** · [Results](#core-results) · [Architecture](#architecture) · [Quick Start](#quick-start) · [API](#api-reference)
+**[Live demo](https://skypatrol-rho.vercel.app)** · [Results](#core-results) · [Photo model](#photo-model) · [Architecture](#architecture) · [Quick start](#quick-start) · [API](#api-reference)
 
-SkyPatrol solves two problems static cameras cannot:
+1. **It says what nobody was watching.** "No one seen, and the garage was unwatched from 00:10 to 00:22" is a different answer from "nobody was there".
+2. **It checks again before it raises an alarm.** Unclear views from high up lead to a lower or thermal look first.
 
-1. **Verifies before it alarms.** Unclear or high-altitude night sightings trigger a low-altitude or thermal follow-up pass before raising an alert.
-2. **Tracks what went unseen.** *"No one detected — zone was unwatched from 00:10 to 00:22"* is kept strictly separate from *"nobody was there."*
+Every extra look costs battery and time that another place goes unwatched. SkyPatrol weighs both on one scale and measures the result over 200 simulated nights.
 
-Every extra close-up look spends battery and time that another zone goes unwatched. SkyPatrol scores patrol stops, follow-up checks, and check-backs on one scale and measures that trade-off across 200 simulated nights.
+| Page | What you can do there |
+|---|---|
+| Tonight | Watch the patrol: camera view, what it is thinking, and how long each place has gone unseen |
+| Drone eyes | Real thermal drone video, one place from five heights, and your own photo through our model |
+| Ask | Questions in plain English, answered with pictures and frame numbers |
+| Try to fool it | Type a sighting, hide the truth, fly the drone, or switch its skills off |
+| Handover | What happened, and what we cannot promise. Also a practice screen for the guard's phone |
+| Proof | Scores, failures, costs and rules |
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel&logoColor=white)](https://skypatrol-rho.vercel.app)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5%20Search-003B57?logo=sqlite&logoColor=white)
 ![Gemini + Groq](https://img.shields.io/badge/LLM-Gemini%20%E2%86%92%20Groq%20Fallback-f59e0b)
-![CI](https://img.shields.io/badge/tests-141%20passing-10b981)
+![CI](https://img.shields.io/badge/tests-158%20passing-10b981)
 
 ---
 
@@ -64,11 +71,35 @@ These nights are computer-made, so the scores compare the versions with each oth
 - **Honest about bad weather:** if wind keeps the drone on the ground, the answer is "not monitored", never "no incidents".
 - **Visit counting and recommendations:** "How many times did the F150 come?" returns visits with times, not frames. Every rule carries fixed advice, shown on each incident and used in answers; the LLM may only repeat it.
 - **SQLite exact index + FTS5 search:** Exact time/zone/coverage queries combined with `/api/search` FTS5 full-text lookup (automatic `LIKE` fallback if FTS5 is absent).
-- **Interactive tactical console (`web/`):**
-  - Live KPI strip (battery, wind safety envelope, site coverage %, max blind gap, active alerts)
-  - Site map with flight-path breadcrumbs and pulsing alert rings
-  - Clickable coverage timeline + drag scrubber + keyboard shortcuts (`Space`, `←/→`, `N`)
-  - Live alarm injection, drone tasking, photo analysis endpoint, ablation switches, and per-provider LLM health card
+
+---
+
+## Photo Model
+
+A small model (668,443 numbers, 2.7 MB) that marks people, vehicles and bicycles in thermal drone photos. It was trained from scratch on [HIT-UAV](https://github.com/suojiashun/HIT-UAV-Infrared-Thermal-Dataset), real photos taken from 60 to 130 m. It runs in the visitor's browser, so photos are not uploaded.
+
+Tested on 415 photos from flights it never trained on (2,483 photos were used for training):
+
+| | Found | Right when it marked one | Real ones in the test |
+|---|---:|---:|---:|
+| People | 42.8% | 29.6% | 325 |
+| Vehicles | 69.9% | 65.0% | 1,163 |
+| Bicycles | 27.3% | 58.4% | 1,787 |
+
+**It found 73% of people from 60 to 80 m, but only 31% from 100 to 130 m.** These are weak scores for a finished product. They also show why the drone should fly lower before it raises an alarm.
+
+- **How it was tested.** The dataset's own split puts photos of one flight in both training and test, which makes scores look better. We held back whole flights instead. The same places can still appear in training from another height.
+- **First try.** Holding back the last flight at every height left almost no bicycles or daytime cars to learn from. We changed which flights are held back and trained again. On the same test photos, vehicles found went from 48.8% to 69.9% and false "person" marks fell from 436 to 330, while people found went from 47.4% to 42.8%.
+- **Labels.** Some small warm dots in the photos have no label. A few "mistakes" may be real people.
+- **What it does not do.** It cannot tell what someone is doing. The patrol runs on simulated camera descriptions. A photo joins it only when you press "Show this to the patrol".
+
+Photos in the camera view are stand-ins from other places, picked to fit each look, and the page says so.
+
+```bash
+pip install torch opencv-python onnx numpy     # only to train again, not to run the site
+python scripts/train_spotter.py HIT-UAV/normal_json out 60
+python scripts/make_photos.py HIT-UAV out
+```
 
 ---
 
@@ -102,7 +133,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 cp .env.example .env   # optional: add GEMINI_API_KEY and/or GROQ_API_KEY
 uvicorn app:app --reload   # http://localhost:8000
-pytest -q                  # 141 tests, runs fully offline
+pytest -q                  # 158 tests, runs fully offline
 ```
 
 `.env` is automatically loaded by `gapwatch/llm/client.py` (zero extra dependencies) and ignored by `.gitignore`. **Never commit API keys.**
@@ -147,7 +178,7 @@ Set these environment variables in your host's dashboard (never in Git):
 
 ## Real vs. Simulated
 
-- **Real:** frame parsing, LLM failover & guardrails, entity memory, gap tracking, TOML rule engine, incident grouping & safety floor, SQLite/FTS5 index, grounded Q&A, evaluation harness, FastAPI backend, web console.
+- **Real:** frame parsing, LLM failover & guardrails, entity memory, gap tracking, TOML rule engine, incident grouping & safety floor, SQLite/FTS5 index, grounded Q&A, evaluation harness, FastAPI backend, web page, and the photo model with its photos and videos.
 - **Simulated:** site layout, drone kinematics, battery/wind dynamics, camera captions, siren/guard dispatch actions.
 
 ## Known Limits
@@ -164,10 +195,10 @@ Set these environment variables in your host's dashboard (never in Git):
 
 ## How AI Was Used
 
-AI tools were allowed for this assignment. Claude wrote most of the first version of the code, the tests and these documents from my prompts. It also attacked the live site to look for loopholes, and wrote the fixes. The log of what broke and what changed is in [docs/PROMPT_LOG.md](docs/PROMPT_LOG.md).
+AI tools were allowed for this assignment. Claude wrote most of the first version of the code, the tests and these documents from my prompts. It also attacked the live site to look for loopholes and wrote the fixes. It then designed and wrote the current page, and wrote and trained the photo model. The log of what broke and what changed is in [docs/PROMPT_LOG.md](docs/PROMPT_LOG.md).
 
 At run time, Gemini and Groq read unfamiliar wording, describe uploaded photos and answer questions. They never decide an alert. The rules file does.
 
 ## Third-Party Work
 
-FastAPI, Uvicorn, Pydantic and httpx (Python packages), pytest for tests, web fonts and shields.io badges. The site, watches, frame captions and scores were made for this project. No code was copied from other submissions. The READMEs of public submissions were checked only to see which ideas were already common.
+FastAPI, Uvicorn, Pydantic and httpx (Python packages), pytest for tests, the Barlow font (SIL Open Font License), ONNX Runtime Web (loaded from jsDelivr) and shields.io badges. PyTorch, OpenCV and ONNX were used for training. Photos and videos: HIT-UAV, Suo and others, 2023, CC BY 4.0, re-saved smaller with boxes drawn on top. The simulated site, watches, frame captions and scores were made for this project. No code was copied from other submissions. The READMEs of public submissions were checked only to see which ideas were already common.

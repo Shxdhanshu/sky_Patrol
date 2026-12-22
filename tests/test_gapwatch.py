@@ -661,3 +661,43 @@ def test_summary_says_when_it_does_not_list_every_incident():
     from gapwatch.ask import summary_facts
     r = run("night-17")
     assert len(r["incidents"]) == 4 and "4 incidents" in summary_facts(r) and "and 1 more" in summary_facts(r)
+
+
+# ---- the photo library and model files the page needs ----
+WEB = web.ROOT / "web"
+
+
+def test_every_photo_and_clip_in_the_library_exists_and_is_credited():
+    lib = json.loads((WEB / "photos/library.json").read_text(encoding="utf-8"))
+    for item in lib["photos"] + lib["samples"] + lib["ladder"] + lib["clips"]:
+        assert (WEB / "photos" / item["file"]).stat().st_size > 5000
+    assert len(lib["ladder"]) == 5 and all(c["frames"] for c in lib["clips"]) and len(lib["samples"]) == 3
+    assert "CC BY 4.0" in (WEB / "photos/SOURCE.txt").read_text() and "HIT-UAV" in (WEB / "index.html").read_text(encoding="utf-8")
+
+
+def test_there_is_a_photo_for_people_and_vehicles_by_day_and_night_far_and_near():
+    lib = json.loads((WEB / "photos/library.json").read_text(encoding="utf-8"))
+    have = {(p["night"], p["far"], p["kind"]) for p in lib["photos"]}
+    assert {(n, f, k) for n in (True, False) for f in (True, False) for k in ("person", "vehicle", "empty")} <= have
+
+
+def test_the_page_uses_the_same_cut_offs_that_the_photo_score_was_measured_with():
+    lib, score = json.loads((WEB / "photos/library.json").read_text(encoding="utf-8")), json.loads((WEB / "spotter.json").read_text())
+    assert lib["cuts"] == score["cuts"] and score["test_photos"] > 300 and (WEB / "spotter.onnx").stat().st_size > 1_000_000
+
+
+@pytest.mark.parametrize("path", ["/", "/app.js", "/scene.js", "/eyes.js", "/style.css", "/guard.html", "/spotter.json", "/spotter.onnx", "/photos/library.json"])
+def test_every_file_the_page_loads_is_served(client, path):
+    assert client.get(path).status_code == 200
+
+
+@pytest.mark.parametrize("text", ["Person standing at the north fence", "6 people standing at the north fence", "2 vehicles parked at the north fence", "Nothing moving at the north fence"])
+def test_sentences_made_from_a_photo_are_understood_without_ai(text):
+    kinds = {r.kind for r in read_offline(text).readings}
+    assert kinds == ({"person"} if "erson" in text or "people" in text else {"vehicle"} if "vehicle" in text else set())
+
+
+def test_no_element_id_hides_a_form_function():
+    """A button with id="reset" inside a form replaces form.reset() and crashed the "put everything back" button."""
+    page = (WEB / "index.html").read_text(encoding="utf-8")
+    assert not any(f'id="{name}"' in page for name in ("reset", "submit", "elements", "action", "method"))

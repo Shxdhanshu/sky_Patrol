@@ -37,3 +37,12 @@ Engineering notes and defects caught during development and live testing of **Sk
 | A broken photo | Rested Gemini for everyone | File is checked first |
 | `/api/health` | Showed rejected user text | Shows only the reason |
 | Slow Gemini | Answers took up to 26 s | Shorter limits and a faster switch to Groq |
+
+## Real Photos and the New Page
+| What happened | How it showed | What changed |
+|---|---|---|
+| First photo model was weak: 55.1% of people found, right 25.3% of the time, on its own test flights | Scored on flights it never saw | Looked at the wrong marks. Parked bicycles were marked as people, because training had few of them. Changed which flights are held back and trained again |
+| Boxes did not line up with the camera photo | Looking at the first screenshot | Photo and boxes are now cropped the same way |
+| "No rule was broken" while it was still checking | Same screenshot | Now says "Still checking" while a question is open |
+| "Put everything back" did nothing | Clicking every button in a real browser | The button's id was `reset`, which replaced the form's own reset function. Renamed, with a test |
+| A new made-up sighting mixed with the last one | Same run | Every try now starts from a clean watch |

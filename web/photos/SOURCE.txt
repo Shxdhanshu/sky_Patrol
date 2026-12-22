@@ -1,0 +1,3 @@
+Photos and videos: HIT-UAV dataset. Suo, J. et al. Scientific Data 10, 227 (2023). https://doi.org/10.1038/s41597-023-02066-6
+Licence: CC BY 4.0. https://creativecommons.org/licenses/by/4.0/
+Changes: photos re-saved as smaller JPEG, videos cut and re-encoded, boxes drawn on top.

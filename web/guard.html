@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SkyPatrol, guard's phone</title>
+<link rel="stylesheet" href="style.css">
+<style>body{background:var(--ink)}#phone{max-width:430px;min-height:100vh;margin:auto;background:var(--paper);display:flex;flex-direction:column}.head{padding:30px 22px 20px;background:var(--alarm);color:#fff}.calm .head{background:#e3e9e6;color:inherit}.in{padding:18px 22px 26px;display:grid;gap:12px}.in .big-btn{padding:15px;font-size:19px;text-align:center}.in ol{padding-left:22px;font-size:20px;display:grid;gap:12px}.eye{background:var(--warm);padding:14px 16px}img{width:100%;height:auto;display:block;filter:contrast(1.1) brightness(.85)}</style></head>
+<body><div id="phone"><p style="padding:24px">Loading the alarm.</p></div>
+<script src="eyes.js"></script>
+<script>
+const box = document.querySelector('#phone'), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const show = (calm, where, title, body) => { box.className = calm ? 'calm' : ''; box.innerHTML = `<div class="head"><p>${esc(where)}</p><h1>${esc(title)}</h1></div>${body}`; scrollTo(0, 0); };
+(async () => {
+  try {
+    const [r] = await Promise.all([fetch('/api/run', {method:'POST', headers:{'content-type':'application/json'}, body:'{}'}).then(r => r.json()), libraryReady]);
+    const inc = r.incidents.find(i => i.severity === 'critical'), step = r.steps.find(s => s.id === r.alerts.find(a => a.id === inc.alerts[0]).frames.at(-1)), p = photoFor(step);
+    const [title, place] = inc.title.replace(/, \d\d:\d\d$/, '').split(/ at (?=[^]*$)/), where = `${place[0].toUpperCase() + place.slice(1)}, ${step.clock}`;
+    const alarm = () => show(false, where, title, `${p ? `<img src="photos/${p.file}" width="640" height="512" alt="Stand-in thermal photo">` : ''}<div class="in"><p>Checked twice: from high up, then low and close.${p ? ' <span class="quiet">The photo is a stand-in from another place.</span>' : ''}</p><button class="solid big-btn" data-go="siren">Sound the siren</button><button class="big-btn" data-go="walk">Send two guards</button><button class="link" data-go="end">Not a threat</button></div>`);
+    const go = {alarm, siren:() => walk('Siren is on. Now go together.'), walk:() => walk('Two guards called. Go together.'),
+      end:() => show(true, where, 'What was it?', `<div class="in">${['A real break-in', 'Our own staff', 'An animal', 'Nothing there'].map(t => `<button class="big-btn" data-go="thanks">${t}</button>`).join('')}<p>A break-in rule can never be switched off this way.</p></div>`),
+      thanks:() => show(true, where, 'Thank you. Stay safe.', `<div class="in"><p>This is a practice screen, so nothing was sent or saved.</p><button class="big-btn" data-go="alarm">Start again</button><a class="btn big-btn solid" href="/">Back to the control room</a></div>`)};
+    const walk = t => show(true, where, t, `<div class="in"><ol><li>Never go alone.</li><li>Stay where the drone can see you.</li><li>Call the police if the person is still there.</li></ol><p class="eye"><b>The drone keeps checking back.</b> It cannot watch all the time.</p><button class="solid big-btn" data-go="end">We have arrived</button></div>`);
+    box.onclick = e => { const b = e.target.closest('[data-go]'); if (b) go[b.dataset.go](); };
+    alarm();
+  } catch (e) { box.innerHTML = '<p style="padding:24px">The alarm could not be loaded. Refresh to try again.</p>'; }
+})();
+</script></body></html>

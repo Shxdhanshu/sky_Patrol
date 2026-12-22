@@ -35,6 +35,16 @@ I tried to break the live version on purpose. These choices changed:
 
 **Scores were rebuilt after these changes on the same seeds (9000 to 9199).** So they are no longer a first look at those nights. No setting was tuned on them. Before the changes the full version caught 89.8% with 0.07 false alarms a night. Now it is 92.2% with 0.10.
 
+## Real photos
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| HIT-UAV thermal photos | VisDrone, AU-AIR, stock clips | Thermal, at night, from known heights. That is what the second look needs. CC BY 4.0 |
+| Train a small model ourselves | A ready-made detector | Small enough to run in the browser, no licence limits, and we can explain every part |
+| Hold back whole flights | The dataset's own split | Neighbouring frames of one flight are nearly the same photo |
+| Photos are stand-ins | Pretend they show the incidents | The dataset has no break-ins. Saying otherwise would be false |
+| Show "no photo fits" for fires, animals and leaks | Show something close | A wrong picture is worse than none |
+
 ## Tried and dropped
 
 100 tuning nights, second look on, measured before the changes above:

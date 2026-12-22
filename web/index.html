@@ -2,239 +2,132 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SkyPatrol — Autonomous Dock Operations Console</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2311161d'/><path d='M9 9L23 23M23 9L9 23' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/><circle cx='16' cy='16' r='4' fill='%231d4ed8'/></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<title>SkyPatrol: a drone that knows what it has not seen</title>
+<meta name="description" content="A security drone agent that checks again before it raises an alarm, and says plainly which places nobody was watching.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2312201d'/><g stroke='%23ffd05c' stroke-width='2.4' fill='none'><path d='M10 10L22 22M22 10L10 22'/><circle cx='8' cy='8' r='4'/><circle cx='24' cy='8' r='4'/><circle cx='8' cy='24' r='4'/><circle cx='24' cy='24' r='4'/></g></svg>">
+<link rel="preload" href="fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="shell">
-  <aside class="sidebar" aria-label="Workspace navigation">
-    <div class="brand">
-      <div class="brand-mark" aria-hidden="true"><span></span></div>
-      <div>
-        <strong>SkyPatrol</strong>
-        <span>Autonomous Dock Ops</span>
-      </div>
-    </div>
+<header class="top">
+  <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 10L22 22M22 10L10 22"/><circle cx="8" cy="8" r="4.5"/><circle cx="24" cy="8" r="4.5"/><circle cx="8" cy="24" r="4.5"/><circle cx="24" cy="24" r="4.5"/></svg>SkyPatrol</a>
+  <nav id="tabs" aria-label="Pages">
+    <button data-tab="tonight" aria-current="page">Tonight</button>
+    <button data-tab="eyes">Drone eyes</button>
+    <button data-tab="ask">Ask</button>
+    <button data-tab="try">Try to fool it</button>
+    <button data-tab="handover">Handover <b id="n-inc"></b></button>
+    <button data-tab="proof">Proof</button>
+  </nav>
+  <label class="pick">Watch <select id="pick"></select></label>
+</header>
 
-    <div class="nav-group-label">Control Deck</div>
-    <nav id="tabs" aria-label="Primary">
-      <button data-tab="watch" aria-current="page">
-        <span class="nav-ico" aria-hidden="true">◎</span><span>Operations</span>
-      </button>
-      <button data-tab="incidents">
-        <span class="nav-ico" aria-hidden="true">△</span><span>Incidents</span><b id="n-inc"></b>
-      </button>
-      <button data-tab="ask">
-        <span class="nav-ico" aria-hidden="true">≡</span><span>AI Briefing</span>
-      </button>
-      <button data-tab="results">
-        <span class="nav-ico" aria-hidden="true">▤</span><span>Benchmarks</span>
-      </button>
-      <button data-tab="how">
-        <span class="nav-ico" aria-hidden="true">⚙</span><span>System &amp; Rules</span>
-      </button>
-    </nav>
+<main>
+  <p id="error" role="alert" hidden></p>
+  <p id="wind-warning" role="alert" hidden></p>
 
-    <div class="side-status">
-      <div class="side-status-h">Live Stack</div>
-      <div class="kv"><span>AI Router</span><span id="llm-pill" class="badge off">Checking…</span></div>
-      <div class="kv"><span>Index</span><span id="side-fts" class="badge off">SQLite</span></div>
-      <div class="kv"><span>Safety Floor</span><span class="badge lock">Enforced</span></div>
-      <div class="side-foot">Verify before alerting.<br>Track every blind gap.</div>
-    </div>
-  </aside>
-
-  <div class="workspace">
-    <header class="topbar" id="bar">
-      <div class="top-left">
-        <label class="select-wrap">
-          <span>Mission</span>
-          <select id="pick"></select>
-        </label>
+  <section id="tab-tonight">
+    <div class="stage">
+      <div class="cam">
+        <div id="camera"></div>
         <div class="transport">
-          <button id="prev" title="Previous step (←)" aria-label="Previous step">‹</button>
-          <button id="play" class="btn-primary" title="Play / Pause (Space)">Play</button>
-          <button id="step" title="Next step (→)" aria-label="Next step">›</button>
-          <button id="next" class="btn-alert" title="Jump to next alert or unclear sighting (N)">Next Alert</button>
-        </div>
-        <label class="select-wrap">
-          <span>Rate</span>
-          <select id="speed"><option value="900">0.5×</option><option value="320" selected>1×</option><option value="70">4×</option></select>
-        </label>
-      </div>
-      <div class="top-right">
-        <span id="flight-state" class="state-chip">AIRBORNE</span>
-        <div class="clock-strip">
-          <span class="clock-k">IST, simulated</span>
+          <button id="prev" aria-label="Previous step">Back</button>
+          <button id="play" class="solid">Play</button>
+          <button id="step" aria-label="Next step">Forward</button>
+          <button id="next" class="warm">Next event</button>
+          <label>Speed <select id="speed"><option value="900">Slow</option><option value="380" selected>Normal</option><option value="80">Fast</option></select></label>
           <output id="clock">--:--</output>
         </div>
       </div>
-    </header>
+      <div class="mind" id="mind" aria-live="off"></div>
+    </div>
 
-    <main>
-      <p id="wind-warning" class="wind-warning" role="alert" hidden></p>
-      <div id="briefing-bar" class="briefing-bar">
-        <span class="briefing-tag">MISSION BRIEF</span>
-        <p id="summary">Loading patrol data…</p>
+    <div class="strip">
+      <div class="strip-head"><h2>How long each place has gone unseen</h2><span class="key">just seen <i id="ramp"></i> 20 min</span></div>
+      <div id="ribbon"></div>
+    </div>
+
+    <div class="under">
+      <div class="site">
+        <h2>Where the drone is</h2>
+        <div id="map"></div>
+        <p class="quiet">Each place is coloured by how long it has gone unseen. Click one to jump to its next look.</p>
       </div>
+      <div class="logbox"><h2>What it has done so far</h2><ol id="log"></ol></div>
+    </div>
+  </section>
 
-      <section class="kpis" id="kpis" aria-label="Telemetry overview">
-        <div class="kpi rule-cobalt">
-          <div class="kpi-top"><span class="kpi-l">Battery Reserve</span><span class="kpi-u" id="kpi-bat-note">50% takeoff</span></div>
-          <strong id="kpi-bat">--%</strong>
-          <div class="bar-mini"><i id="kpi-bat-fill"></i></div>
-        </div>
-        <div class="kpi rule-slate">
-          <div class="kpi-top"><span class="kpi-l">Surface Wind</span><span class="kpi-u">max 15 m/s</span></div>
-          <strong id="kpi-wind">-- m/s</strong>
-          <span class="kpi-s" id="kpi-wind-note">Flight envelope</span>
-        </div>
-        <div class="kpi kpi-ring rule-teal">
-          <div class="ring-wrap" aria-hidden="true">
-            <svg viewBox="0 0 48 48">
-              <circle cx="24" cy="24" r="19" class="track"/>
-              <circle cx="24" cy="24" r="19" class="prog" id="kpi-cov-ring" stroke-dasharray="119.4" stroke-dashoffset="119.4"/>
-            </svg>
-          </div>
-          <div class="kpi-stack">
-            <span class="kpi-l">Site Covered</span>
-            <strong id="kpi-cov">--%</strong>
-            <span class="kpi-s" id="kpi-cov-note">watched window</span>
-          </div>
-        </div>
-        <div class="kpi rule-amber">
-          <div class="kpi-top"><span class="kpi-l">Max Blind Gap</span><span class="kpi-u">worst zone</span></div>
-          <strong id="kpi-gap">-- min</strong>
-          <span class="kpi-s" id="kpi-gap-zone">—</span>
-        </div>
-        <div class="kpi rule-red">
-          <div class="kpi-top"><span class="kpi-l">Active Alerts</span><span class="kpi-u">verified</span></div>
-          <strong id="kpi-alerts">0</strong>
-          <span class="kpi-s" id="kpi-open-q">0 open checks</span>
-        </div>
-      </section>
+  <section id="tab-eyes" hidden>
+    <div class="lead"><h1>What a drone really sees at night</h1>
+      <p>These are real thermal photos and videos from drones. Our own small model marks people, vehicles and bicycles in them. It makes mistakes, and the <button class="link" data-go="proof">Proof page</button> counts them.</p></div>
+    <div class="film">
+      <div class="screen"><video id="clip" muted loop playsinline preload="metadata"></video><canvas id="clip-boxes" width="640" height="512"></canvas></div>
+      <div class="film-side">
+        <h2 id="clip-title"></h2><p id="clip-note"></p>
+        <p class="now" id="clip-now"></p>
+        <div class="row"><button id="clip-play" class="solid">Play</button><button id="clip-toggle" aria-pressed="true">Hide the boxes</button></div>
+        <h3>Other flights</h3><div id="clips"></div>
+      </div>
+    </div>
+    <div class="ladder">
+      <div class="screen" id="ladder-pic"></div>
+      <div>
+        <h2>Same place, five heights</h2>
+        <p id="ladder-text"></p>
+        <input id="ladder" type="range" min="0" max="4" step="1" value="0" aria-label="Flight height">
+        <div id="ladder-marks"></div>
+        <p class="quiet">This is why SkyPatrol comes down for a second look instead of guessing from high up.</p>
+      </div>
+    </div>
+    <div class="lab">
+      <div><h2>Give it your own photo</h2>
+        <p>The model runs inside your browser. Your photo is not uploaded unless you press the Gemini button.</p>
+        <div class="row"><label class="btn solid">Choose a photo<input type="file" id="photo" accept="image/jpeg,image/png,image/webp" hidden></label></div>
+        <p class="quiet">Or try one of these:</p><div id="samples"></div>
+        <p id="lab-status" role="status"></p>
+        <div class="row" id="lab-next" hidden><button id="to-patrol" class="warm">Show this to the patrol</button><button id="ask-gemini">Ask Gemini to describe it</button></div>
+      </div>
+      <canvas id="lab" width="640" height="512" aria-label="Your photo with what the model found"></canvas>
+    </div>
+  </section>
 
-      <p id="error" role="alert" hidden></p>
+  <section id="tab-ask" hidden>
+    <form id="f-ask"><input name="q" maxlength="300" placeholder="Ask about people, vehicles, visits, gaps, battery or what to do" aria-label="Your question" required><button class="solid">Ask</button></form>
+    <div id="chips"></div>
+    <div id="answers"></div>
+    <details class="finder"><summary>Search every look the drone took</summary>
+      <form id="f-find"><input name="q" placeholder="fence, van, 01:1" aria-label="Search looks"><select name="zone" aria-label="Place"><option value="">Every place</option></select></form>
+      <p id="n-frames" class="quiet"></p><div class="scroll"><table id="frames"></table></div>
+    </details>
+  </section>
 
-      <section id="tab-watch">
-        <div class="ops-grid">
-          <div class="panel map-panel">
-            <div class="panel-head">
-              <div>
-                <h2>Site Coverage Blueprint</h2>
-                <span class="sub">Outer arc shows unseen-time buildup per zone bay. Click any bay to inspect.</span>
-              </div>
-              <span class="mono-tag">GRID · 400M × 400M</span>
-            </div>
-            <div id="map"></div>
-            <div class="map-legend">
-              <span><i class="sw sw-fresh"></i>Recently verified</span>
-              <span><i class="sw sw-mid"></i>10–20m unseen</span>
-              <span><i class="sw sw-blind"></i>25m+ blind spot</span>
-              <span><i class="sw-line"></i>Flight vector</span>
-              <span><i class="sw-alert"></i>Active alert</span>
-            </div>
-          </div>
+  <section id="tab-try" hidden>
+    <div class="lead"><h1>Try to fool it</h1><p>Tell the drone what its camera sees, at this moment of the watch. Then see what it decides.</p></div>
+    <form id="f-sight" class="big">
+      <input name="text" maxlength="300" value="A guard is cutting the fence" aria-label="What the camera sees" required>
+      <select name="zone" aria-label="Place"></select><button class="solid">Show the drone</button>
+    </form>
+    <div id="tricks"></div>
+    <div class="trio">
+      <form id="f-hidden"><h2>Hide the truth</h2><p>The first look is blurry. Only you know what is really there.</p>
+        <label>What is really there <select name="truth"><option value="cutter">Someone cutting the fence</option><option value="guard">A guard on duty</option><option value="dog">A stray dog</option><option value="tarp">A loose tarp</option><option value="fire">A fire</option><option value="steam">Steam from a vent</option><option value="prowler">Someone hanging around</option><option value="lockpicker">Someone forcing a lock</option><option value="person_down">A collapsed worker</option></select></label>
+        <label>Where <select name="zone"></select></label><button class="solid">Send a blurry look</button></form>
+      <form id="f-cmd"><h2>Fly it yourself</h2><p>It will refuse if the battery is low or the wind is too strong.</p>
+        <label>Go to <select name="zone"></select></label>
+        <label>Look from <select name="view"><option value="low">Low and close, 25 m</option><option value="thermal">Thermal, 50 m</option><option value="patrol">Patrol height, 60 m</option></select></label><button class="solid">Send the drone</button></form>
+      <form id="f-flags"><h2>Take its skills away</h2><p>Switch something off and watch what it misses.</p>
+        <label class="check"><input type="checkbox" name="second_look" checked> Second look before an alarm</label>
+        <label class="check"><input type="checkbox" name="gap_aware" checked> Tracking of unseen places</label>
+        <label class="check"><input type="checkbox" name="sensors"> Fence sensors call the drone</label>
+        <label>Weather <select name="wind"><option value="">As recorded</option><option value="13">Wind 13 m/s, too strong to fly low</option><option value="20">Storm, 20 m/s</option></select></label>
+        <button type="button" id="put-back">Put everything back</button></form>
+    </div>
+  </section>
 
-          <div class="ops-right">
-            <div id="camera" class="panel cam-panel"></div>
-            <div id="approve"></div>
-            <div id="why" class="panel"></div>
-            <div class="panel log-panel">
-              <div class="panel-head">
-                <h2>Telemetry &amp; Event Log</h2>
-                <span class="mono-tag">KEYS: SPACE · ← → · N</span>
-              </div>
-              <ol id="log"></ol>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel timeline-panel">
-          <div class="panel-head">
-            <div>
-              <h2>Coverage Gantt — Observed vs. Unmonitored</h2>
-              <p class="sub">Cobalt bands indicate active sensor coverage. Light gaps are unmonitored intervals. Drag or click to scrub.</p>
-            </div>
-            <span class="mono-tag" id="scrub-lbl">FRAME 0</span>
-          </div>
-          <input type="range" id="scrubber" min="0" max="100" value="0" aria-label="Timeline scrubber">
-          <div id="ribbon"></div>
-        </div>
-
-        <div class="action-grid">
-          <form id="f-sight" class="panel">
-            <div class="panel-head"><h2>Inject Sighting / Alarm</h2><span class="tag-pill amber">SIMULATE</span></div>
-            <p class="sub">Enter the noisy initial frame and hidden ground truth — SkyPatrol must verify before escalating.</p>
-            <div class="row-2">
-              <label>Zone <select name="zone"></select></label>
-              <label>Ground truth <select name="truth">
-                <option value="cutter">Fence cutter</option><option value="guard">On-duty guard</option><option value="dog">Stray dog</option>
-                <option value="tarp">Loose tarp</option><option value="fire">Fire / smoke</option><option value="steam">Vent steam</option>
-                <option value="prowler">Person loitering</option><option value="lockpicker">Lock forcing</option><option value="person_down">Collapsed worker</option>
-                <option value="">Exact text as typed</option></select></label>
-            </div>
-            <label class="wide">First-pass caption <input name="text" maxlength="300" value="blurry shape near the wire" required></label>
-            <div class="form-actions">
-              <button class="btn-primary">Raise Alarm</button>
-              <label class="btn-secondary file-btn">Analyze Photo <input type="file" id="photo" accept="image/jpeg,image/png,image/webp" hidden></label>
-            </div>
-          </form>
-
-          <form id="f-cmd" class="panel">
-            <div class="panel-head"><h2>Manual Drone Tasking</h2><span class="tag-pill cobalt">COMMAND</span></div>
-            <p class="sub">Overrides patrol order unless blocked by battery reserve or wind safety limits.</p>
-            <label class="wide">Destination <select name="zone"></select></label>
-            <label class="wide">Sensor mode <select name="view"><option value="low">Low &amp; close (25 m)</option><option value="thermal">Thermal IR (50 m)</option><option value="patrol">Patrol height (60 m)</option></select></label>
-            <button class="btn-primary">Dispatch Drone</button>
-          </form>
-
-          <form id="f-flags" class="panel">
-            <div class="panel-head"><h2>Strategy Switches</h2><span class="tag-pill">ABLATION</span></div>
-            <p class="sub">Disable either capability to observe the exact impact on recall, false alarms, and blind gaps.</p>
-            <label class="check"><input type="checkbox" name="second_look" checked> Confirm unclear night views up close</label>
-            <label class="check"><input type="checkbox" name="gap_aware" checked> Short flights &amp; blind-spot check-backs</label>
-            <label class="check"><input type="checkbox" name="sensors"> Fence sensors launch the drone</label>
-            <label>Wind <select name="wind"><option value="">As recorded</option><option value="13">13 m/s, too strong to fly low</option><option value="20">20 m/s storm, cannot fly</option></select></label>
-            <button type="button" id="reset" class="btn-secondary">Reset Mission</button>
-          </form>
-        </div>
-      </section>
-
-      <section id="tab-incidents" hidden><div id="incidents"></div></section>
-
-      <section id="tab-ask" hidden>
-        <div class="page-head">
-          <h1>AI Mission Briefing &amp; Evidence Search</h1>
-          <p class="sub">Ask any natural-language question about sightings, visit counts, coverage blind spots, comparisons, wind/battery telemetry, or recommended actions. Answers are grounded in SQLite tool calls with verified frame citations.</p>
-        </div>
-        <div class="ask-grid">
-          <div class="panel">
-            <div class="panel-head"><h2>Ask SkyPatrol AI</h2><span id="ask-ai-chip" class="tag-pill teal">GEMINI → GROQ</span></div>
-            <form id="f-ask"><input name="q" maxlength="300" placeholder="Ask anything about patrols, visits, blind spots, battery, or alerts…" aria-label="Question" required><button class="btn-primary">Ask AI</button></form>
-            <div id="chips"></div>
-            <div id="answers"></div>
-          </div>
-          <div class="panel">
-            <div class="panel-head">
-              <h2>Frame Evidence Explorer</h2>
-              <span id="fts-badge" class="badge off">SQLite</span>
-            </div>
-            <form id="f-find"><input name="q" placeholder="Filter: fence, van, 01:1, thermal" aria-label="Filter frames"><select name="zone" aria-label="Zone filter"><option value="">All zones</option></select></form>
-            <p class="sub" id="n-frames" style="margin-top:8px"></p>
-            <div class="scroll"><table id="frames"></table></div>
-          </div>
-        </div>
-      </section>
-
-      <section id="tab-results" hidden><div id="results"></div></section>
-      <section id="tab-how" hidden><div id="how"></div></section>
-    </main>
-  </div>
-</div>
-<script src="app.js"></script>
+  <section id="tab-handover" hidden><div id="handover"></div></section>
+  <section id="tab-proof" hidden><div id="results"></div><div id="how"></div></section>
+</main>
+<footer>The site, the watches and the incidents are simulated. Camera photos and videos are real drone footage from other places, used as stand-ins: HIT-UAV dataset, Suo and others, 2023, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, resized and marked up.</footer>
+<script src="scene.js"></script><script src="eyes.js"></script><script src="app.js"></script>
 </body>
 </html>

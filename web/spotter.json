@@ -1,0 +1,88 @@
+{
+ "train_photos": 2483,
+ "test_photos": 415,
+ "steps": 4243,
+ "cuts": {
+  "person": 0.46,
+  "vehicle": 0.38,
+  "bicycle": 0.36
+ },
+ "all": {
+  "person": {
+   "found": 42.8,
+   "right": 29.6,
+   "things": 325,
+   "ap50": 23.3
+  },
+  "vehicle": {
+   "found": 69.9,
+   "right": 65.0,
+   "things": 1163,
+   "ap50": 69.4
+  },
+  "bicycle": {
+   "found": 27.3,
+   "right": 58.4,
+   "things": 1787,
+   "ap50": 32.3
+  }
+ },
+ "by_height": {
+  "60": {
+   "found": 100.0,
+   "right": 9.1,
+   "things": 2,
+   "photos": 67
+  },
+  "70": {
+   "found": 78.7,
+   "right": 81.4,
+   "things": 61,
+   "photos": 44
+  },
+  "80": {
+   "found": 57.1,
+   "right": 69.6,
+   "things": 28,
+   "photos": 58
+  },
+  "100": {
+   "found": 35.1,
+   "right": 18.5,
+   "things": 94,
+   "photos": 54
+  },
+  "110": {
+   "found": 40.0,
+   "right": 57.1,
+   "things": 20,
+   "photos": 62
+  },
+  "120": {
+   "found": 42.1,
+   "right": 43.2,
+   "things": 38,
+   "photos": 59
+  },
+  "130": {
+   "found": 19.5,
+   "right": 11.8,
+   "things": 82,
+   "photos": 71
+  }
+ },
+ "by_light": {
+  "day": {
+   "found": 44.2,
+   "right": 34.4,
+   "things": 163,
+   "photos": 177
+  },
+  "night": {
+   "found": 41.4,
+   "right": 25.8,
+   "things": 162,
+   "photos": 238
+  }
+ }
+}
