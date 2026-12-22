@@ -7,7 +7,7 @@ All on 2026-12-22. "Tuning nights" are random nights with seeds 1000 to 1099. Fi
 | Combine second looks with tracking what was not seen | Only one of them; learning from dismissed alerts | They compete for the same battery, so together they make a real decision to study. In a rough keyword count of 35 public submissions' READMEs, none mentioned blind spots |
 | Rules decide alerts, models only describe | Let the LLM judge severity | Same input, same alert, and every alert names its rule and frames |
 | Not understood means "unclear", never "empty" | Treat unknown text as nothing | A wrong "unclear" costs a look. A wrong "empty" misses a break-in |
-| Confirm high night views up close before alerting | Alert at once | On the final nights second looks cut false alarms from 1.64 to 0.04 a night |
+| Confirm high night views up close before alerting | Alert at once | On the final nights second looks cut false alarms from 1.64 to 0.02 a night |
 | If a close look is impossible and it is urgent, alert as "not confirmed" and come back | Wait | Fire or a break-in cannot wait for a charge. The alert is withdrawn if it was wrong |
 | Take off again at 50% battery | Charge to 95% | Same share of time in the air, half the longest blind spell. 40 to 60% score about the same |
 | Plain ring route | Score picks any zone; plan several stops ahead | Both were tried and lost, see below |
@@ -33,7 +33,7 @@ I tried to break the live version on purpose. These choices changed:
 
 **One answer key changed.** In the Friday watch, forcing a lock used to count only as `breach`. It now accepts `breach` or `tools`, the same as the random nights. It gave no extra points, because the replay still misses that event.
 
-**Scores were rebuilt after these changes on the same seeds (9000 to 9199).** So they are no longer a first look at those nights. No setting was tuned on them. Before the changes the full version caught 89.8% with 0.07 false alarms a night. Now it is 92.2% with 0.10.
+**Scores were rebuilt after these changes on the same seeds (9000 to 9199).** So they are no longer a first look at those nights. No setting was tuned on them. Before the changes the full version caught 89.8% with 0.07 false alarms a night. Now it is 92.4% with 0.10.
 
 ## Real photos
 

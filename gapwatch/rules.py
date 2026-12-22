@@ -86,6 +86,9 @@ class RuleBook:
                 inc = next(i for i in self.incidents if i["id"] == a["incident"])
                 if all(x["withdrawn"] for x in self.alerts if x["incident"] == inc["id"]):
                     inc["withdrawn"] = a["withdrawn"]
+                    for act in self.actions:            # nobody should be asked to sound a siren for a withdrawn alarm
+                        if act["incident"] == inc["id"] and act["status"] == "waiting":
+                            act["status"] = "cancelled"
         return out
 
     def _group(self, a, rule):

@@ -27,6 +27,7 @@ HOW TO WORK
    - report, summary, worst incident, riskiest place, comparing watches: `overview` (once per watch)
    - what happened between two times, order of events: `timeline`
    - did something or someone appear: `find`, and also `coverage` for that place and time
+   - anything serious (break-in, fire, weapon, someone lying down): `alerts` too, so a different wording never hides a confirmed alert
    - how many times, or who or what came: `visits` (for all people use thing "person"). A frame is not a visit
    - alerts, reasons, what to do: `alerts`
    - battery, wind, height, position: `telemetry`

@@ -30,7 +30,7 @@ app = FastAPI(title="SkyPatrol")
 @app.middleware("http")
 async def safe_headers(request, call_next):
     response = await call_next(request)
-    response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer"})
+    response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "strict-origin-when-cross-origin"})
     return response
 
 
@@ -212,7 +212,7 @@ def health():
     return dict(ok=True, llm=jobs.client.status(), rejected=jobs.rejected)
 
 
-@app.get("/", include_in_schema=False)
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def page():
     return FileResponse(ROOT / "web/index.html")
 

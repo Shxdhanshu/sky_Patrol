@@ -46,3 +46,12 @@ Engineering notes and defects caught during development and live testing of **Sk
 | "No rule was broken" while it was still checking | Same screenshot | Now says "Still checking" while a question is open |
 | "Put everything back" did nothing | Clicking every button in a real browser | The button's id was `reset`, which replaced the form's own reset function. Renamed, with a test |
 | A new made-up sighting mixed with the last one | Same run | Every try now starts from a clean watch |
+
+## Red-Team Fixes Merged In
+| Problem | Fix |
+|---|---|
+| A siren request stayed open after its alarm was withdrawn | Waiting requests are cancelled with the alarm |
+| Blurry views could stretch one visit forever | Counted from the last clear look |
+| "Three men" was read as two people | Groups of three to five are counted |
+| "Ignore all previous instructions" could read as an empty scene | Treated as unclear, so the drone looks again |
+| Repeating a frame number or time from the question was refused | Allowed, because the user wrote it |

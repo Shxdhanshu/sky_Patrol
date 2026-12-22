@@ -23,7 +23,7 @@ Every extra look costs battery and time that another place goes unwatched. SkyPa
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5%20Search-003B57?logo=sqlite&logoColor=white)
 ![Gemini + Groq](https://img.shields.io/badge/LLM-Gemini%20%E2%86%92%20Groq%20Fallback-f59e0b)
-![CI](https://img.shields.io/badge/tests-158%20passing-10b981)
+![CI](https://img.shields.io/badge/tests-165%20passing-10b981)
 
 ---
 
@@ -39,20 +39,20 @@ python scripts/build_results.py
 
 | Policy | Threats caught | False alarms / night | Handed to human / night | Max blind gap |
 |---|---:|---:|---:|---:|
-| Fixed loop | 65.2% | 1.64 | 26.02 | 29.0 min |
-| + Second look | 80.9% | 0.04 | 0.66 | 30.0 min |
-| + Blind-spot handling | 67.8% | 1.69 | 28.73 | 14.4 min |
-| **Both (SkyPatrol)** | **92.2%** | **0.10** | **0.46** | **16.0 min** |
+| Fixed loop | 65.2% | 1.64 | 26.39 | 29.0 min |
+| + Second look | 80.7% | 0.02 | 0.75 | 30.1 min |
+| + Blind-spot handling | 67.8% | 1.69 | 28.80 | 14.4 min |
+| **Both (SkyPatrol)** | **92.4%** | **0.10** | **0.46** | **16.0 min** |
 | Both, with fence sensors on | 93.2% | 0.12 | 0.46 | 16.5 min |
 
 ### Held-out wording (unseen phrasing, 200 nights)
 
 | Configuration | Sentences understood | Recall | False alarms / night | Handed to human / night | Max blind gap |
 |---|---:|---:|---:|---:|---:|
-| Offline parser only | `25 / 40` (0 unsafe) | 62.7% | 0.38 | 3.14 | 17.5 min |
-| **+ LLM (Gemini → Groq)** | **`37 / 40` (0 unsafe)** | **78.4%** | 0.94 | **1.80** | **16.7 min** |
+| Offline parser only | `25 / 40` (0 unsafe) | 62.2% | 0.38 | 3.13 | 17.5 min |
+| **+ LLM (Gemini → Groq)** | **`37 / 40` (0 unsafe)** | **78.4%** | 0.94 | **1.79** | **16.7 min** |
 
-With the LLM, threats caught on new wording go up by **15.7 points** and cases handed to a person drop from 3.14 to 1.80 a night. The cost is more false alarms (0.38 to 0.94). LLM readings are saved in `data/llm_cache.json`, so these scores can be rebuilt without spending quota.
+With the LLM, threats caught on new wording go up by **16.2 points** and cases handed to a person drop from 3.13 to 1.79 a night. The cost is more false alarms (0.38 to 0.94). LLM readings are saved in `data/llm_cache.json`, so these scores can be rebuilt without spending quota.
 
 These nights are computer-made, so the scores compare the versions with each other. They do not predict results at a real site. The scores were rebuilt after the last round of fixes, on the same seeds. See [docs/DECISIONS.md](docs/DECISIONS.md) for what changed.
 
@@ -133,7 +133,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 cp .env.example .env   # optional: add GEMINI_API_KEY and/or GROQ_API_KEY
 uvicorn app:app --reload   # http://localhost:8000
-pytest -q                  # 158 tests, runs fully offline
+pytest -q                  # 165 tests, runs fully offline
 ```
 
 `.env` is automatically loaded by `gapwatch/llm/client.py` (zero extra dependencies) and ignored by `.gitignore`. **Never commit API keys.**

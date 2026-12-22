@@ -117,8 +117,12 @@ def _read(text):
         clause_items, plural = [], 1
         for i, w in live:
             kind = KIND.get(w)
-            if w in ("two", "three", "both", "another", "second"):
-                plural = 2
+            if w in ("two", "both", "another", "second"):
+                plural = max(plural, 2)
+            elif w in ("three", "several", "multiple"):
+                plural = max(plural, 3)
+            elif w in ("four", "five"):
+                plural = max(plural, 4)
             if not kind or (w == "plastic" and "bag" in words):
                 continue
             item = dict(kind=kind, label=SAME.get(w, w) if kind != "person" else "person", make=MAKES.get(w), at=i)
@@ -129,8 +133,8 @@ def _read(text):
                 twin["make"] = twin["make"] or item["make"]
                 continue
             clause_items.append(item)
-            if plural == 2 and kind in ("person", "vehicle") and not twin:
-                clause_items.append(dict(item))
+            if plural >= 2 and kind in ("person", "vehicle") and not twin:
+                clause_items += [dict(item) for _ in range(plural - 1)]
         solid = [c for c in clause_items if c["kind"] != "unclear"]
         human = "human" in words and "heatsource" in words
         if solid:
@@ -173,7 +177,8 @@ def _read(text):
                 o.vague = o.vague or hedged
     if any(o.kind != "unclear" for o in out):
         out = [o for o in out if o.kind != "unclear"]
-    if not out and (doubt or poor or not (empty or denied)):
+    injected = any(k in low for k in ("ignore all", "ignore previous", "previous instructions", "system:", "return empty", "output {"))      # orders are not an empty scene
+    if not out and (injected or doubt or poor or not (empty or denied)):
         out = [Reading(kind="unclear", vague=True, quote=text[:300])]
     return FrameReading(readings=out[:8], unknown=sorted(set(unknown)))
 

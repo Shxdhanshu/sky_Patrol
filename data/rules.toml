@@ -19,7 +19,7 @@ says = "Person with a weapon"
 advice = "Do not send anyone near. Call the police, warn people on site, and keep the drone watching from a distance."
 severity = "critical"
 urgent = true
-when = { kind = "person", weapon = true, not_role = ["guard"] }
+when = { kind = "person", weapon = true }
 automatic = ["track", "record"]
 approval = ["call_police"]
 [[rule]]
