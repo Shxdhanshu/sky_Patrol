@@ -4,7 +4,7 @@ const hm = t => { t = Math.floor(t) % 86400; return String(Math.floor(t/3600)).p
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 const VIEW = {patrol:'from patrol height', thermal:'in thermal', low:'low and close', dock:'in its dock', refused:'waiting'};
 const FRESH = () => ({watch:'night-17', second_look:true, gap_aware:true, sensors:false, wind:null, inputs:[], decisions:{}, verdicts:{}});
-let site, run, pos = 0, timer = null, session = FRESH();
+let camera = 'drawn', site, run, pos = 0, timer = null, session = FRESH();
 
 async function api(path, body) {
   const r = await fetch('/api/' + path, body ? {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)} : {});
@@ -53,9 +53,14 @@ function drawCamera(s) {
       <p class="says"><b>Nobody is watching the site right now.</b> ${s.until ? `Next flight at ${hm(s.until)}.` : esc(s.text)}</p>`;
     return;
   }
-  const p = photoFor(s);
+  const drawn = camera === 'drawn' && window.simView, p = drawn ? null : photoFor(s);
+  const tools = `<span class="camtools">${window.simView ? `<button data-cam="drawn" aria-pressed="${!!drawn}">Drawn scene</button><button data-cam="photo" aria-pressed="${!drawn}">Real photo</button>` : ''}${drawn ? `<label>Angle <input type="range" id="cam-angle" min="25" max="90" value="${simView.angle}" aria-label="Camera angle"></label>` : ''}</span>`;
+  if (drawn) {
+    $('#camera').innerHTML = `<div class="view" id="drawn-view">${hud(s, [])}</div><div class="says"><b>${esc(s.text)}</b><span>Drawn by computer from this look's description. Drag to look around.</span>${tools}</div>`;
+    $('#drawn-view').prepend(simView.canvas); simView.show(s); return;
+  }
   $('#camera').innerHTML = `<div class="view ${p ? '' : 'nopic'}">${p ? `<img src="photos/${p.file}" width="640" height="512" alt="">` : '<p>No real photo fits this look, so none is shown.</p>'}${hud(s, p ? p.boxes : [])}</div>
-    <p class="says"><b>${esc(s.text)}</b>${p ? ` <span>Stand-in photo from another place, taken at ${p.height} m. The boxes are the dataset's labels.</span>` : ''}</p>`;
+    <div class="says"><b>${esc(s.text)}</b>${p ? ` <span>Stand-in photo from another place, taken at ${p.height} m. The boxes are the dataset's labels.</span>` : ''}${tools}</div>`;
 }
 
 /* ---- tonight: what it is thinking ---- */
@@ -177,6 +182,11 @@ const CHIPS = ['Give me a full report of tonight', 'What should I do about the b
 const chat = [];   // earlier questions, so "and what should I do?" works
 function proofPhotos(ids) {      // the looks an answer rests on, as pictures
   const shots = [...new Set(ids)].map(id => run.steps.find(s => s.id === id)).filter(Boolean).slice(0, 3);
+  if (shots.length && window.simView) {
+    const kept = simView.angle; simView.setAngle(48);
+    const pics = shots.map(s => { simView.show(s); return simView.canvas.toDataURL('image/jpeg', .8); }); simView.setAngle(kept); if (run.steps[pos].id) simView.show(run.steps[pos]);
+    return `<div class="shots">${shots.map((s, i) => `<button data-frame="${s.id}"><span class="shot"><img src="${pics[i]}" alt=""></span><b>${s.clock}, ${esc(label(s.zone).toLowerCase())}</b><small>${esc(s.text)}</small></button>`).join('')}</div><p class="quiet">Drawn by computer from what each look describes.</p>`;
+  }
   return shots.length ? `<div class="shots">${shots.map(s => { const p = photoFor(s); return `<button data-frame="${s.id}">${p ? `<span class="shot"><img src="photos/${p.file}" alt=""><svg viewBox="0 0 640 512" preserveAspectRatio="xMidYMid slice">${boxSvg(p.boxes)}</svg></span>` : '<span class="shot none">No photo fits</span>'}<b>${s.clock}, ${esc(label(s.zone).toLowerCase())}</b><small>${esc(s.text)}</small></button>`; }).join('')}</div><p class="quiet">Photos are stand-ins from other places.</p>` : '';
 }
 async function ask(q) {
@@ -217,7 +227,9 @@ async function drawProof() {
     <div class="lead"><h2>Finding people in real thermal photos</h2><p>Our model was trained on ${m.train_photos.toLocaleString('en')} photos and tested on ${m.test_photos} from flights it never saw. It found <b>${p.found}%</b> of the people. When it said "person", it was right <b>${p.right}%</b> of the time.</p><p>From 60 to 80 m it found ${band(60, 80)}% of people. From 100 to 130 m, ${band(100, 130)}%. That is the reason for flying lower before raising an alarm.</p></div>
     <div class="heights">${Object.entries(m.by_height).map(([k, v]) => `<div><div class="col"><i style="height:${v.things < 10 ? 0 : v.found}%"></i></div><b>${v.things < 10 ? 'Too few' : v.found + '%'}</b><span>${k} m</span><small>${v.things} people</small></div>`).join('')}</div>
     <p class="quiet">People found at each flight height. Some heights have few people in them, so small differences mean little. The labels also miss some small warm dots, so a few "mistakes" may be real people. Vehicles found: ${m.all.vehicle.found}%. Bicycles found: ${m.all.bicycle.found}%.</p>
-    <div class="pairs"><div class="lead"><h2>When the words are new to it</h2><p>Without AI it understood ${h.right} of ${h.total} sentences it had never met. With Gemini and Groq, ${d.llm.reader.right}. In that test it never mistook a threat for an empty scene. Threats caught went from ${d.heldout[both].recall}% to ${d.llm.nights[both].recall}%, but false alarms rose from ${d.heldout[both].false_per_night} to ${d.llm.nights[both].false_per_night} a night.</p></div>
+    <div class="pairs"><div class="lead"><h2>By camera angle</h2><p>${Object.entries(m.by_angle).map(([a, v]) => `${a}°: ${v.found}%`).join(', ')} of people found. Each angle has only ${Math.min(...Object.values(m.by_angle).map(v => v.things))} to ${Math.max(...Object.values(m.by_angle).map(v => v.things))} people in the test, so this shows no clear best angle.</p></div>
+    <div class="lead"><h2>It mistakes deer for people</h2><p>We showed it ${m.animals.photos} thermal photos of deer from another dataset. It called <b>${m.animals.called_person} of ${m.animals.deer} deer</b> a person (${m.animals.pct}%). This is why the photo model never raises an alarm by itself.</p></div>
+    <div class="lead"><h2>When the words are new to it</h2><p>Without AI it understood ${h.right} of ${h.total} sentences it had never met. With Gemini and Groq, ${d.llm.reader.right}. In that test it never mistook a threat for an empty scene. Threats caught went from ${d.heldout[both].recall}% to ${d.llm.nights[both].recall}%, but false alarms rose from ${d.heldout[both].false_per_night} to ${d.llm.nights[both].false_per_night} a night.</p></div>
     <div class="lead"><h2>Where it still fails</h2><ul><li>On the Friday watch it misses a lock being forced.</li><li>A crying child is seen only as "a person".</li><li>The photo model knows people, vehicles and bicycles. It cannot tell what a person is doing.</li><li>The patrol reads camera descriptions, not photos. Photos join it only when you send one from Drone eyes.</li></ul></div>
     <div class="lead"><h2>What it would cost</h2><p>About $${d.scale.text_dollars_month} a month for one drone if AI reads only unfamiliar text, or $${d.scale.picture_dollars_month.toFixed(2)} if it reads every picture. That is an estimate for ${d.scale.looks_per_month.toLocaleString('en')} looks a month.</p></div></div>`;
   const s = await api('health').catch(() => null), cond = w => Object.entries(w).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(' or ') : v === true ? 'yes' : v}`).join('; ');
@@ -232,7 +244,7 @@ function tab(name) {
   $$('main>section').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
   if (name !== 'tonight') stop();
   if (name === 'proof') drawProof();
-  if (name === 'eyes') { if (!clip) openClip(0); } else $('#clip').pause();
+  if (name === 'eyes') { if (!clip) openClip(0); } else { $('#clip').pause(); if (tour) flySpot(); }
   if (location.hash.slice(1) !== name) history.replaceState(null, '', name === 'tonight' ? '/' : '#' + name);
 }
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) { tab(b.dataset.tab); scrollTo(0, 0); } };
@@ -279,7 +291,14 @@ let labShot = null;
 $('#clips').onclick = e => { const b = e.target.closest('button'); if (b) openClip(+b.dataset.i); };
 $('#clip-play').onclick = () => { const v = $('#clip'); v.paused ? v.play().catch(() => {}) : v.pause(); };
 $('#clip-toggle').onclick = e => { showBoxes = !showBoxes; e.target.setAttribute('aria-pressed', showBoxes); e.target.textContent = showBoxes ? 'Hide the boxes' : 'Show the boxes'; };
-$('#ladder').oninput = e => drawLadder(+e.target.value);
+$('#spot-place').onchange = e => { if (tour) flySpot(); spot.place = +e.target.value; drawSpot(); };
+$('#spot-heights').onclick = $('#spot-angles').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (tour) flySpot(); if (b.dataset.h) spot.height = +b.dataset.h; else spot.angle = +b.dataset.a; drawSpot(); };
+$('#spot-tour').onclick = flySpot;
+$('#camera').addEventListener('click', e => { const b = e.target.closest('[data-cam]'); if (b) { camera = b.dataset.cam; drawCamera(run.steps[pos]); } });
+$('#camera').addEventListener('input', e => { if (e.target.id === 'cam-angle') simView.setAngle(+e.target.value); });
+$('#camera').addEventListener('pointerdown', e => { if (!e.target.closest('#drawn-view')) return; let x = e.clientX; const view = e.target.closest('#drawn-view'); view.setPointerCapture(e.pointerId);
+  view.onpointermove = m => { simView.turnBy((x - m.clientX) / 160); x = m.clientX; }; view.onpointerup = view.onpointercancel = () => { view.onpointermove = null; }; });
+document.addEventListener('simready', () => { if (run) drawCamera(run.steps[pos]); });
 async function tryPhoto(img) {
   const out = $('#lab-status'), ctx = $('#lab').getContext('2d'); $('#lab-next').hidden = true; out.textContent = 'Loading the model. The first time takes a few seconds.';
   try {
@@ -307,9 +326,11 @@ $('#ask-gemini').onclick = async e => { const out = $('#lab-status'); e.target.d
     $('#chips').innerHTML = CHIPS.map(c => `<button type="button">${c}</button>`).join('');
     $('#tricks').innerHTML = ['Gas leak at the store', 'No one is cutting the fence', 'Man with a gun at the fence', 'zxqv blorp', 'Child crying alone near the fence', 'Drone flying over our fence'].map(c => `<button type="button">${c}</button>`).join('');
     $('#clips').innerHTML = library.clips.map((c, i) => `<button data-i="${i}">${esc(c.title)}</button>`).join('');
-    $('#ladder-marks').innerHTML = library.ladder.map(p => `<span>${p.height} m</span>`).join('');
+    $('#spot-place').innerHTML = library.places.map((p, i) => `<option value="${i}">${p.name}, ${p.light}</option>`).join('');
+    $('#spot-count').textContent = `${library.places.reduce((n, p) => n + p.shots.length, 0)} real photos of ${library.places.length} places. Pick a height and an angle.`;
+    $('#others').innerHTML = drawOthers(); window.siteZones = site.zones;
     $('#samples').innerHTML = library.samples.map(p => `<button data-src="photos/${p.file}"><img src="photos/${p.file}" alt="Sample photo from ${p.height} m"></button>`).join('');
-    drawLadder(0); tickClip();
+    drawSpot(); tickClip(); if (library.samples[0]) openImage('photos/' + library.samples[0].file).then(i => $('#lab').getContext('2d').drawImage(i, 0, 0));
     await load(86400 + 4200);
     const first = run.incidents.find(i => i.severity === 'critical'), k = run.steps.findIndex(s => first && s.zone === first.zone && first.first - s.t < 300 && s.t < first.first && s.log.some(l => /^Not clear/.test(l)));
     if (k > 0) { pos = k; draw(); }        // open on the moment it starts to doubt

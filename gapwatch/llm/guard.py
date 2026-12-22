@@ -62,6 +62,14 @@ def frame_reading(raw, text, offline):
     return FrameReading(readings=good, source="llm")
 
 
+DECLINES = re.compile(r"\b(cannot|can't|can not|unable|not able|outside|only (answer|help|talk)|don't have|do not have|no (access|record)|unrelated|not something)\b|\u0928\u0939\u0940\u0902|\bnahi\b", re.I)
+
+
+def polite_refusal(answer):
+    """True for "I cannot help with that". Such an answer needs no lookup, as long as it states no numbers and claims nothing at length."""
+    return len(answer) < 400 and not re.search(r"\d", answer) and bool(DECLINES.search(answer))
+
+
 def answer_problem(answer, evidence, question=""):
     """Why an answer must not be shown, or None if every frame id and time in it came from the tools or the question."""
     text = json.dumps(evidence) + "\n" + (question or "")

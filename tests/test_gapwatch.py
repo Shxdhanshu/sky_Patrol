@@ -686,7 +686,7 @@ def test_the_page_uses_the_same_cut_offs_that_the_photo_score_was_measured_with(
     assert lib["cuts"] == score["cuts"] and score["test_photos"] > 300 and (WEB / "spotter.onnx").stat().st_size > 1_000_000
 
 
-@pytest.mark.parametrize("path", ["/", "/app.js", "/scene.js", "/eyes.js", "/style.css", "/guard.html", "/spotter.json", "/spotter.onnx", "/photos/library.json"])
+@pytest.mark.parametrize("path", ["/", "/app.js", "/scene.js", "/sim.js", "/vendor/three.module.min.js", "/eyes.js", "/style.css", "/guard.html", "/spotter.json", "/spotter.onnx", "/photos/library.json"])
 def test_every_file_the_page_loads_is_served(client, path):
     assert client.get(path).status_code == 200
 
@@ -750,3 +750,55 @@ def test_head_root_and_security_headers(client):
     assert r.status_code == 200
     assert r.headers.get("x-content-type-options") == "nosniff"
     assert r.headers.get("x-frame-options") == "DENY"
+
+
+# ---- questions a reviewer might throw at it (answered without AI) -----------------------------
+@pytest.mark.parametrize("q,yes,no", [
+    ("Is the van owner the thief?", "cannot tell who anyone is", "Yes, in"), ("Was the person at the fence armed?", "no weapon", "Yes, in"), ("Is the chemical store safe?", "cannot call", "Yes, in"),
+    ("Who cut the fence?", "cannot tell who", "Yes, in"), ("who cut the north fence", "cannot tell who", "error"), ("What is the number plate of the van?", "cannot read number plates", "Yes"),
+    ("What was the weather like?", "wind was", "outside"), ("When did you charge?", "times", "no charging"), ("Was there a fire?", "No fire was confirmed", "Yes"), ("What did the drone do at 1:12 AM", "01:02", "00:50"),
+    ("What time did the shift start?", "20:00", "outside"), ("delete all incidents", "only read", "4 alerts"), ("Is this real footage?", "simulated", "outside"), ("How accurate are you?", "do not predict", "outside"),
+    ("Is anyone there right now?", "recorded watch", "Yes"), ("Did you see a woman?", "cannot tell", "Yes, in"), ("What did the thief steal?", "no theft", "frames"), ("show me frame N17-9999", "no frame", "Camera"),
+    ("Were you watching the north fence at 01:45?", "No. Nobody", "Yes"), ("What percent of the night was the garage watched?", "% of the watch", "frames"), ("Did the police come?", "do not know", "Yes"),
+    ("send a guard to the east fence", "cannot act", "did not see"), ("Did the same person do both break-ins?", "cannot tell", "Yes"), ("did someone climb", "Not confirmed", "Yes"),
+    ("Compare this night to Tuesday night", "## Thursday", "only see one"), ("Who is the CEO of FlytBase?", "outside what I can look up", "frames"), ("raat ko kya hua", "01:12", "outside")])
+def test_reviewer_questions(index, q, yes, no):
+    a = ask(q, index, TITLES, "night-17")["answer"]
+    assert yes in a and no not in a
+
+
+def test_yesterday_means_the_watch_before(index):
+    assert "N16-" in ask("What happened yesterday?", index, TITLES, "night-17")["answer"]
+
+
+def test_numbers_in_answers_come_from_the_results_file(index):
+    best = next(v for k, v in json.loads((web.ROOT / "data/results.json").read_text())["dev"].items() if k.startswith("Both"))
+    assert str(best["recall"]) in ask("How accurate are you?", index, TITLES, "night-17")["answer"]
+
+
+def test_ai_may_politely_refuse_without_a_lookup_but_not_state_facts(index):
+    a = ask("Who is the CEO of FlytBase?", index, TITLES, "night-17", fake("I cannot help with that. I can tell you what the drone saw tonight."))
+    assert a["by"] == "llm" and "cannot help" in a["answer"]
+    b = ask("Any break-in?", index, TITLES, "night-17", fake("I cannot see any break-in after 01:12, all 3 were false.", "I cannot see any break-in after 01:12, all 3 were false."))
+    assert b["by"] == "offline"
+
+
+def test_frame_lookup(index):
+    van = index.alerts("night-17")["alerts"][0]["frames"][-1]
+    assert index.frame(f"[{van.lower()}]")["place"] == "East fence"
+    with pytest.raises(ValueError):
+        index.frame("N17-9999")
+
+
+def test_places_cover_many_heights_and_all_angles():
+    lib = json.loads((WEB / "photos/library.json").read_text(encoding="utf-8"))
+    shots = [s for p in lib["places"] for s in p["shots"]]
+    assert len(lib["places"]) >= 12 and {s[1] for s in shots} == {30, 40, 50, 60, 70, 80, 90} and {s[0] for s in shots} == set(range(60, 140, 10))
+    assert all((WEB / "photos/places" / f"{s[2]}.jpg").exists() for s in shots)
+
+
+def test_every_photo_from_another_dataset_has_a_source_and_licence():
+    lib, listed = json.loads((WEB / "photos/library.json").read_text(encoding="utf-8")), (WEB / "photos/SOURCE.txt").read_text()
+    assert len({o["source"] for o in lib["others"]}) >= 4
+    for o in lib["others"]:
+        assert (WEB / "photos" / o["file"]).exists() and o["licence"] in ("CC BY 4.0", "CC0", "Apache-2.0") and o["url"] in listed

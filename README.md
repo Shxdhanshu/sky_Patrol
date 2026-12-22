@@ -11,8 +11,8 @@ Every extra look costs battery and time that another place goes unwatched. SkyPa
 
 | Page | What you can do there |
 |---|---|
-| Tonight | Watch the patrol: camera view, what it is thinking, and how long each place has gone unseen |
-| Drone eyes | Real thermal drone video, one place from five heights, and your own photo through our model |
+| Tonight | Watch the patrol: a camera view drawn in 3D from any angle, or a real stand-in photo, what it is thinking, and how long each place has gone unseen |
+| Drone eyes | Real thermal drone video, 229 photos of 14 places by height and camera angle, photos from four other datasets, and your own photo through our model |
 | Ask | Questions in plain English, answered with pictures and frame numbers |
 | Try to fool it | Type a sighting, hide the truth, fly the drone, or switch its skills off |
 | Handover | What happened, and what we cannot promise. Also a practice screen for the guard's phone |
@@ -23,7 +23,7 @@ Every extra look costs battery and time that another place goes unwatched. SkyPa
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5%20Search-003B57?logo=sqlite&logoColor=white)
 ![Gemini + Groq](https://img.shields.io/badge/LLM-Gemini%20%E2%86%92%20Groq%20Fallback-f59e0b)
-![CI](https://img.shields.io/badge/tests-165%20passing-10b981)
+![CI](https://img.shields.io/badge/tests-200%20passing-10b981)
 
 ---
 
@@ -64,7 +64,7 @@ These nights are computer-made, so the scores compare the versions with each oth
 - **Evidence-checked LLM guardrails:** LLM outputs must pass Pydantic schema validation, exact substring quoting, and cannot erase a danger found offline. Q&A answers must cite real frame IDs and timestamps returned by SQLite tools.
 - **Deterministic alert rules (`data/rules.toml`):** Models only describe frames — fixed rules decide severity, incidents, and required human approvals.
 - **Operator verdicts with a hard safety floor:** Operators can confirm incidents or dismiss suppressible `medium`/`high` alerts as false alarms. Critical rules (such as `breach`, `tools`, `fire`, `weapon`, `hazard`, `person_down`) can never be silenced.
-- **Agent loop with 9 lookup tools:** the model chooses lookups (`overview`, `timeline`, `find`, `visits`, `alerts`, `coverage`, `telemetry`, `objects`, `about`), can look again, remembers the last three questions, and gets one chance to correct an answer that fails the evidence check. One provider handles a question from start to end; if it fails, the next one restarts it.
+- **Agent loop with 10 lookup tools:** the model chooses lookups (`frame`, `overview`, `timeline`, `find`, `visits`, `alerts`, `coverage`, `telemetry`, `objects`, `about`), can look again, remembers the last three questions, and gets one chance to correct an answer that fails the evidence check. One provider handles a question from start to end; if it fails, the next one restarts it.
 - **Uniforms do not excuse serious acts:** a person in a guard uniform cutting the fence still raises a critical alert.
 - **Visitor list:** expected vehicles for a watch are listed in its file. Unlisted ones get no free pass.
 - **Fence sensors (optional):** a trip on the fence sends the drone to look. The sensor alone never raises an alert.
@@ -91,14 +91,16 @@ Tested on 415 photos from flights it never trained on (2,483 photos were used fo
 - **How it was tested.** The dataset's own split puts photos of one flight in both training and test, which makes scores look better. We held back whole flights instead. The same places can still appear in training from another height.
 - **First try.** Holding back the last flight at every height left almost no bicycles or daytime cars to learn from. We changed which flights are held back and trained again. On the same test photos, vehicles found went from 48.8% to 69.9% and false "person" marks fell from 436 to 330, while people found went from 47.4% to 42.8%.
 - **Labels.** Some small warm dots in the photos have no label. A few "mistakes" may be real people.
+- **It mistakes deer for people.** On 131 thermal photos of deer from another dataset it called 78 of 206 deer (37.9%) a person. This is why it never raises an alarm.
 - **What it does not do.** It cannot tell what someone is doing. The patrol runs on simulated camera descriptions. A photo joins it only when you press "Show this to the patrol".
 
-Photos in the camera view are stand-ins from other places, picked to fit each look, and the page says so.
+The camera view on Tonight has two modes. "Drawn scene" is a 3D picture made in the browser from what each look describes. "Real photo" is a stand-in from another place. The page says which is which.
 
 ```bash
 pip install torch opencv-python onnx numpy     # only to train again, not to run the site
 python scripts/train_spotter.py HIT-UAV/normal_json out 60
 python scripts/make_photos.py HIT-UAV out
+python scripts/make_places.py HIT-UAV out extras      # needs samples from the other datasets, listed in the script
 ```
 
 ---
@@ -133,7 +135,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 cp .env.example .env   # optional: add GEMINI_API_KEY and/or GROQ_API_KEY
 uvicorn app:app --reload   # http://localhost:8000
-pytest -q                  # 165 tests, runs fully offline
+pytest -q                  # 200 tests, runs fully offline
 ```
 
 `.env` is automatically loaded by `gapwatch/llm/client.py` (zero extra dependencies) and ignored by `.gitignore`. **Never commit API keys.**
@@ -191,6 +193,7 @@ Set these environment variables in your host's dashboard (never in Git):
 - On the Friday watch (wording the reader never saw) the replay misses a lock being forced and raises one false alarm about haze.
 - Offline, text in other languages goes to a person instead of being read.
 - Free Gemini and Groq quotas can run out. The site then falls back to simpler offline answers.
+- Without AI, unusual questions are matched by word patterns. A question worded in a new way can still get a general answer.
 - Rate limiting (`app.py`) is in-memory per server process.
 
 ## How AI Was Used
@@ -201,4 +204,4 @@ At run time, Gemini and Groq read unfamiliar wording, describe uploaded photos a
 
 ## Third-Party Work
 
-FastAPI, Uvicorn, Pydantic and httpx (Python packages), pytest for tests, the Barlow font (SIL Open Font License), ONNX Runtime Web (loaded from jsDelivr) and shields.io badges. PyTorch, OpenCV and ONNX were used for training. Photos and videos: HIT-UAV, Suo and others, 2023, CC BY 4.0, re-saved smaller with boxes drawn on top. The simulated site, watches, frame captions and scores were made for this project. No code was copied from other submissions. The READMEs of public submissions were checked only to see which ideas were already common.
+FastAPI, Uvicorn, Pydantic and httpx (Python packages), pytest for tests, the Barlow font (SIL Open Font License), ONNX Runtime Web (loaded from jsDelivr) and shields.io badges. three.js (MIT) draws the 3D scene. PyTorch, OpenCV and ONNX were used for training. Photos and videos come from five open datasets, all listed with their licences in [web/photos/SOURCE.txt](web/photos/SOURCE.txt). The simulated site, watches, frame captions and scores were made for this project. No code was copied from other submissions. The READMEs of public submissions were checked only to see which ideas were already common.

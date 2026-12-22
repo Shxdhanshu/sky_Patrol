@@ -1,5 +1,5 @@
 /* Real drone footage: the photo library behind the camera view, the video player, the height slider and the in-browser photo model. */
-let library = {photos:[], samples:[], clips:[], ladder:[], cuts:{}};
+let library = {photos:[], samples:[], clips:[], ladder:[], places:[], others:[], cuts:{}};
 const COLOURS = {0:'#ffd05c', 1:'#8fe3d0', 2:'#ff9d6b'}, THING = ['person', 'vehicle', 'bicycle'];
 const libraryReady = fetch('photos/library.json').then(r => r.json()).then(d => { library = d; }).catch(() => {});
 
@@ -45,13 +45,26 @@ function tickClip() {
   }
   requestAnimationFrame(tickClip);
 }
-function drawLadder(i) {
-  const p = library.ladder[i]; if (!p) return;
-  document.querySelector('#ladder-pic').innerHTML = `<img src="photos/${p.file}" width="640" height="512" alt="Thermal photo of a sports court at night from ${p.height} metres"><svg viewBox="0 0 640 512">${boxSvg(p.boxes)}</svg>`;
-  const s = p.boxes.map(b => Math.max(b[4], b[5])).sort((a, b) => a - b), mid = s[Math.floor(s.length / 2)];
-  document.querySelector('#ladder-text').innerHTML = `From <b>${p.height} m</b>, a person here is about <b>${Math.round(mid)} pixels</b> long. The boxes are the dataset's own human labels.`;
-  document.querySelectorAll('#ladder-marks span').forEach((m, k) => m.classList.toggle('on', k === i));
+/* ---- every place, height and angle ---- */
+const spot = {place:0, height:80, angle:60}; let tour = null;
+function drawSpot() {
+  const p = library.places[spot.place], $ = q => document.querySelector(q); if (!p) return;
+  const heights = [...new Set(p.shots.map(s => s[0]))], nearest = (list, v) => list.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);
+  spot.height = nearest(heights, spot.height); const angles = p.shots.filter(s => s[0] === spot.height).map(s => s[1]); spot.angle = nearest(angles, spot.angle);
+  const [h, a, file, boxes] = p.shots.find(s => s[0] === spot.height && s[1] === spot.angle);
+  $('#spot-pic').innerHTML = `<img src="photos/places/${file}.jpg" width="640" height="512" alt="${p.name} by ${p.light}, from ${h} metres at ${a} degrees"><svg viewBox="0 0 640 512">${boxSvg(boxes)}</svg>`;
+  $('#spot-heights').innerHTML = heights.map(v => `<button data-h="${v}" aria-pressed="${v === h}">${v} m</button>`).join('');
+  $('#spot-angles').innerHTML = [30, 40, 50, 60, 70, 80, 90].map(v => `<button data-a="${v}" aria-pressed="${v === a}" ${angles.includes(v) ? '' : 'disabled'}>${v}°</button>`).join('');
+  const size = boxes.filter(b => b[0] === 0).map(b => Math.max(b[4], b[5])).sort((x, y) => x - y);
+  $('#spot-text').innerHTML = `${a === 90 ? 'Looking straight down.' : a <= 40 ? 'Looking far across the ground.' : 'Looking down at a slant.'} The people who made the dataset marked <b>${count(boxes)}</b>.${size.length ? ` A person here is about <b>${Math.round(size[size.length >> 1])} pixels</b> long.` : ''}`;
 }
+function flySpot() {
+  const b = document.querySelector('#spot-tour');
+  if (tour) { clearInterval(tour); tour = null; b.textContent = 'Fly through this place'; return; }
+  const shots = library.places[spot.place].shots; let i = shots.findIndex(s => s[0] === spot.height && s[1] === spot.angle); b.textContent = 'Stop';
+  tour = setInterval(() => { i = (i + 1) % shots.length; [spot.height, spot.angle] = shots[i]; drawSpot(); }, 900);
+}
+const drawOthers = () => library.others.map(o => `<figure><div class="screen" style="aspect-ratio:${o.w}/${o.h}"><img src="photos/${o.file}" alt="${o.title}" loading="lazy"><svg viewBox="0 0 ${o.w} ${o.h}">${boxSvg(o.boxes)}</svg></div><figcaption><b>${o.title}</b><span>${o.text}</span><small><a href="${o.url}">${o.source}</a>, ${o.licence}</small></figcaption></figure>`).join('');
 
 /* ---- the model, running in the visitor's browser ---- */
 const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';

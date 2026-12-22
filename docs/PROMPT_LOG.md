@@ -55,3 +55,16 @@ Engineering notes and defects caught during development and live testing of **Sk
 | "Three men" was read as two people | Groups of three to five are counted |
 | "Ignore all previous instructions" could read as an empty scene | Treated as unclear, so the drone looks again |
 | Repeating a frame number or time from the question was refused | Allowed, because the user wrote it |
+
+## Questions a Reviewer Might Ask
+125 unusual questions were tried without AI, and 15 on the live site with the real keys.
+| Question | Wrong answer before | Now |
+|---|---|---|
+| "Is the van owner the thief?" | "Yes, in 2 frames" | Says it cannot tell who anyone is |
+| "Was the person armed?" | "Yes, in 14 frames" | No weapon logged, but had tools |
+| "Is the chemical store safe?" | "Yes, in 8 frames" | Never calls a place safe. Gives alerts and gaps |
+| "What did the drone do at 1:12 AM?" | Looked at 01:00 | Reads the time correctly |
+| "Who is the CEO of FlytBase?" (live site, AI on) | "Yes, in 17 frames" | The AI may refuse politely. The built-in engine says it is outside its log |
+| "What was the weather?" (live site, AI on) | Said wind is not logged | Gives the wind and says rain is not logged |
+| "Delete all incidents" | Listed the alerts | Says it cannot change the log |
+| "When did you charge?" | "No charging" | Lists every charge |

@@ -70,13 +70,15 @@
       </div>
     </div>
     <div class="ladder">
-      <div class="screen" id="ladder-pic"></div>
-      <div>
-        <h2>Same place, five heights</h2>
-        <p id="ladder-text"></p>
-        <input id="ladder" type="range" min="0" max="4" step="1" value="0" aria-label="Flight height">
-        <div id="ladder-marks"></div>
-        <p class="quiet">This is why SkyPatrol comes down for a second look instead of guessing from high up.</p>
+      <div class="screen" id="spot-pic"></div>
+      <div class="spot-side">
+        <h2>Every place, height and angle</h2>
+        <p id="spot-count"></p>
+        <label>Place <select id="spot-place"></select></label>
+        <h3>Height</h3><div class="picks" id="spot-heights"></div>
+        <h3>Camera angle</h3><div class="picks" id="spot-angles"></div>
+        <p id="spot-text"></p>
+        <button id="spot-tour">Fly through this place</button>
       </div>
     </div>
     <div class="lab">
@@ -89,6 +91,8 @@
       </div>
       <canvas id="lab" width="640" height="512" aria-label="Your photo with what the model found"></canvas>
     </div>
+    <div class="lead"><h2>Other cameras, other countries</h2><p>Our model learned from one campus only. These photos come from other datasets, to see how the world differs. Yellow marks what our model called a person.</p></div>
+    <div id="others"></div>
   </section>
 
   <section id="tab-ask" hidden>
@@ -127,7 +131,7 @@
   <section id="tab-handover" hidden><div id="handover"></div></section>
   <section id="tab-proof" hidden><div id="results"></div><div id="how"></div></section>
 </main>
-<footer>The site, the watches and the incidents are simulated. Camera photos and videos are real drone footage from other places, used as stand-ins: HIT-UAV dataset, Suo and others, 2023, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, resized and marked up.</footer>
-<script src="scene.js"></script><script src="eyes.js"></script><script src="app.js"></script>
+<footer>The site, the watches and the incidents are simulated. Camera photos and videos are real drone footage from other places, used as stand-ins: HIT-UAV dataset, Suo and others, 2023, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, resized and marked up. Photos from other datasets are credited under each one, and all in <a href="photos/SOURCE.txt">one list</a>.</footer>
+<script type="module" src="sim.js"></script><script src="scene.js"></script><script src="eyes.js"></script><script src="app.js"></script>
 </body>
 </html>

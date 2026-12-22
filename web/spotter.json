@@ -84,5 +84,56 @@
    "things": 162,
    "photos": 238
   }
+ },
+ "by_angle": {
+  "30": {
+   "found": 41.9,
+   "right": 48.4,
+   "things": 74,
+   "photos": 49
+  },
+  "40": {
+   "found": 33.3,
+   "right": 18.7,
+   "things": 51,
+   "photos": 62
+  },
+  "50": {
+   "found": 53.3,
+   "right": 27.8,
+   "things": 60,
+   "photos": 67
+  },
+  "60": {
+   "found": 61.8,
+   "right": 47.2,
+   "things": 55,
+   "photos": 57
+  },
+  "70": {
+   "found": 24.4,
+   "right": 15.9,
+   "things": 41,
+   "photos": 68
+  },
+  "80": {
+   "found": 33.3,
+   "right": 24.0,
+   "things": 18,
+   "photos": 53
+  },
+  "90": {
+   "found": 34.6,
+   "right": 23.1,
+   "things": 26,
+   "photos": 59
+  }
+ },
+ "animals": {
+  "photos": 131,
+  "deer": 206,
+  "called_person": 78,
+  "pct": 37.9,
+  "photos_with_a_false_person": 63
  }
 }

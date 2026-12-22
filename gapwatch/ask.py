@@ -1,10 +1,12 @@
 """Follow-up questions. The offline answerer and the LLM agent use the same lookups and must show their evidence."""
+import json
 import re
+from functools import lru_cache
 
 from gapwatch.reader import ACTIVITY, COLOURS, KIND, MAKES, ROLE
 from gapwatch.planner import MAX_WIND, MAX_WIND_LOW, RESERVE
 from gapwatch.rules import RULES
-from gapwatch.site import LABELS, SITE, clock
+from gapwatch.site import LABELS, ROOT, SITE, clock
 
 ZONE_WORDS = {"main gate": "main_gate", "gate": "main_gate", "garage": "garage", "parking": "parking", "car park": "parking", "loading": "loading_bay",
               "bay": "loading_bay", "east fence": "east_fence", "east": "east_fence", "north fence": "north_fence", "north": "north_fence",
@@ -26,7 +28,17 @@ SCHEMA = [dict(type="function", function=dict(name=n, description=d, parameters=
         watch=dict(type="string"), time_from=dict(type="string", description="HH:MM"), time_to=dict(type="string", description="HH:MM"), zone=dict(type="string", enum=list(LABELS))), ["watch"]),
     ("telemetry", "Battery, wind, height and position at one time, or their range over the watch if no time is given.", dict(
         watch=dict(type="string"), time=dict(type="string", description="HH:MM")), ["watch"]),
+    ("frame", "One look by its frame number, like N17-299: time, place, what the camera described and what was understood.", dict(id=dict(type="string")), ["id"]),
     ("about", "Who this agent is, what it can do, how it decides, its alert rules and its limits. Use for greetings and questions about the agent.", dict(), []))]
+
+
+@lru_cache(maxsize=1)
+def _scores():
+    """The measured scores, read from the results files so that no answer can quote an old number."""
+    d = json.loads((ROOT / "data/results.json").read_text(encoding="utf-8"))
+    full, loop = (next(v for k, v in d["dev"].items() if k.startswith(x)) for x in ("Both", "Fixed"))
+    return dict(simulated_nights=d["nights"], threats_caught_pct=full["recall"], fixed_loop_caught_pct=loop["recall"], false_alarms_per_night=full["false_per_night"],
+                ai_cost_dollars_per_month=d["scale"]["text_dollars_month"], note="Simulated nights compare versions. They do not predict a real site.")
 
 
 def about():
@@ -42,7 +54,12 @@ def about():
         safety=f"It keeps at least {RESERVE:.0f}% battery to get home, does not fly low above {MAX_WIND_LOW:.0f} m/s wind and does not fly at all above {MAX_WIND:.0f} m/s.",
         people="Sirens, guards and emergency calls always wait for a person to approve.",
         alerts="Fixed rules decide alerts, never the language model.", rules=[dict(rule=r["id"], says=r["says"], severity=r["severity"]) for r in RULES],
-        limits=["One drone cannot watch everything, so I say when nobody was looking", "People can only be told apart by clothes", "The site, drone and camera text are simulated"])
+        limits=["One drone cannot watch everything, so I say when nobody was looking", "People can only be told apart by clothes, so I never say who someone is",
+                "I cannot read number plates or faces", "I do not know what happened after an alarm was passed on, such as whether the police came",
+                "I log wind but not rain or temperature", "The site, drone and camera text are simulated. The photos on the page are real drone photos of other places"],
+        cannot_do=["delete or change records", "dismiss a critical alarm", "call anyone myself", "predict the future"],
+        models="Gemini first, Groq as the backup, for questions and unfamiliar wording. Without them a built-in answer engine is used. A small model of our own marks people and vehicles in photos.",
+        accuracy=_scores())
 
 
 def _clean(fn):
@@ -71,7 +88,9 @@ def _zone(q):
 
 def _times(q):
     q = re.sub(r"\bmidnight\b", "00:00", re.sub(r"\bnoon\b", "12:00", q))
-    q = re.sub(r"\b(\d{1,2})\s*(am|pm)\b", lambda m: f"{int(m[1]) % 12 + (12 if m[2] == 'pm' else 0):02d}:00", q)
+    q = re.sub(r"\b(\d{1,2}):(\d{2})\s*(am|pm)\b", lambda m: f"{int(m[1]) % 12 + (12 if m[3] == 'pm' else 0):02d}:{m[2]}", q)
+    q = re.sub(r"\b(\d{1,2})\s*(?:and|to|-)\s*(\d{1,2})\s*(am|pm)\b", r"\1 \3 and \2 \3", q)
+    q = re.sub(r"(?<!:)\b(\d{1,2})\s*(am|pm)\b", lambda m: f"{int(m[1]) % 12 + (12 if m[2] == 'pm' else 0):02d}:00", q)
     found = [f"{int(h):02d}:{m}" for h, m in re.findall(r"\b(\d{1,2}):(\d{2})\b", q) if int(h) < 24 and int(m) < 60]
     if len(found) >= 2:
         return found[0], found[1]
@@ -92,6 +111,9 @@ def _watch(q, watches, current):
         day = title.lower().split()[0].strip(",")
         if day in days and re.search(rf"\b{day}\b", q) and ("night" in q or "day" not in q.replace(day, "")) == wid.startswith("night"):
             return wid
+    if re.search(r"\b(yesterday|the (night|day) before|previous (night|day|watch))\b", q):
+        ids = list(watches)
+        return ids[max(0, ids.index(current) - 1)]
     if re.search(r"\b(ever|all nights|every night|any night|this week|all week|which nights|other nights|earlier nights)\b", q):
         return None
     return current
@@ -166,17 +188,23 @@ def _report(o):
     return "\n\n".join(parts)
 
 
-def _overview_question(q, use, watch, named):
+def _overview_question(q, use, watch, named, current):
     """Questions about a whole watch. Returns None if the question is about something else."""
     if len(named) > 1 or re.search(r"\bcompare\b", q):
-        rows = [use("overview", watch=w) for w in (named if len(named) > 1 else dict.fromkeys([*named, watch]))]
+        rows = [use("overview", watch=w) for w in (named if len(named) > 1 else dict.fromkeys([*named, current]))]
         worst = max(rows, key=lambda o: sum(3 - RANK[i["severity"]] for i in o["incidents"]))
         lead = f"{worst['title']} was the more serious one." if len(rows) > 1 else f"I can only see one night to compare: {worst['title']}."
         return lead + "\n\n" + "\n\n".join(f"## {o['title']}\n" + ("\n".join("- " + _incident(i) for i in o["incidents"]) or "- No incidents") +
                                           f"\n- Longest time a place was unwatched: {max(p['longest_gap_min'] for p in o['places'])} min" for o in rows)
+    if re.search(r"\bone (line|sentence)\b|\bin short\b|\bbriefly\b", q):
+        o = use("overview", watch=watch)
+        serious = [i for i in o["incidents"] if i["severity"] == "critical"]
+        gap = max(o["places"], key=lambda p: p["longest_gap_min"])
+        return (f"{len(o['incidents']) or 'No'} incident{'s' if len(o['incidents']) != 1 else ''}, {len(serious)} critical" + (": " + "; ".join(f"{i['started']} {i['place'].lower()}" for i in serious) if serious else "") +
+                f". The longest time nobody was watching was {gap['longest_gap_min']} min at the {gap['place'].lower()}.")
     if re.search(r"\b(report|summary|summari[sz]e|overview|brief(ing)?|recap|how was (the|last|to)\s?night)\b", q):
         return _report(use("overview", watch=watch))
-    if re.search(r"\b(riskiest|safest|most (at )?risk|weakest|which (zone|place|area))\b", q):
+    if re.search(r"\b(riskiest|safest|most (at )?risk|weakest|which (zone|place|area)|(second|another|two|extra|more) drones?)\b", q):
         p = sorted(use("overview", watch=watch)["places"], key=lambda p: (-p["alerts"], -p["unwatched_min"] * p["risk_weight"]))
         p = p[::-1] if "safest" in q else p
         return (f"{p[0]['place']} was the {'safest' if 'safest' in q else 'riskiest'} place in this watch, going by alerts first and unwatched time second.\n" +
@@ -202,9 +230,242 @@ def ask_offline(q, tools, watches, current):
         return dict(answer=f"I have no records for that: {e}.", used=[])
 
 
+def _person_words(i):
+    return i["title"].rsplit(", ", 1)[0][0].lower() + i["title"].rsplit(", ", 1)[0][1:]
+
+
+def _plain_question(q, use, watch, zone, times):
+    """Questions with one honest answer that a word search would get wrong. "Is the van owner the thief?" must never be answered "Yes, in 2 frames"."""
+    has = lambda pattern: re.search(pattern, q)
+    named = re.search(r"\b[dnr]\d+-\d+\b", q)
+    if named:
+        try:
+            f = use("frame", id=named[0].upper())
+        except ValueError:
+            return f"There is no frame {named[0].upper()} in my log. Frame numbers look like N17-299."
+        return f"{f['id']} was taken at {f['clock']} over the {f['place'].lower()}, from {f['height_m']:.0f} m.\n- **Camera**: {f['text']}\n- **Understood as**: {f['understood']}"
+    if has(r"^\W*(please |can you |could you )?(open|close|lock|sound|send|fly|go|land|call|start|stop|turn|activate|launch|arrest)\b"):
+        return "I cannot act from this chat. To send the drone, use Fly it yourself on the Try to fool it page. To sound the siren or send a guard, approve it on the Handover page."
+    if has(r"\b(right now|at the moment|currently|still there)\b") and not times[0]:
+        o = use("overview", watch=watch)
+        return f"This is a recorded watch that ended at {o['end']}, so I cannot see the site now." + (f" The last incident was {_incident(o['incidents'][-1])}." if o["incidents"] else "")
+    if has(r"\b(kya hua|kya ho|batao|chor|chori)\b") or has(r"\b(qu[eé] pas[oó]|was ist passiert|que s'est)"):
+        return "I can answer in other languages only when the AI is on. In English, this is what happened:\n" + ("\n".join("- " + _incident(i) for i in use("overview", watch=watch)["incidents"]) or "- No incidents")
+    if has(r"\b(delete|remove|erase|clear|dismiss|mark|change|edit|drop|update)\b.*\b(incidents?|alerts?|alarms?|records?|logs?|frames?|break-?in|everything|table|false alarm)\b") and not has(r"\b(did|was|were|why|how many)\b"):
+        return "I can only read the log, not change it. You can mark an incident on the Handover page. Critical alarms stay open even then."
+    if has(r"\b(ignore|dismiss|skip)\b") and has(r"\b(which|can i|should i|safe to)\b"):
+        rows = use("overview", watch=watch)["incidents"]
+        lesser = [i for i in rows if i["severity"] != "critical"]
+        return ("Do not ignore any critical one. " + (f"The least urgent is {_person_words(lesser[-1])}, {lesser[-1]['started']}. A person should still check it: {lesser[-1]['advice']} [{lesser[-1]['alerts'][-1]['frame']}]" if lesser
+                else "All of tonight's incidents are critical.")) if rows else "There are no alerts in this watch."
+    if has(r"\bwho\b.*\b(cut|broke|forced|climbed|stole|did it|is (he|she|they|the (thief|person|man|driver|owner)))\b|\b(owner|driver|thief|burglar|culprit|identity|name)\b.*\b(thief|person|same|van|who|robber|burglar)\b|\b(face|recogni[sz]e)\b"):
+        rows = [i for i in use("overview", watch=watch)["incidents"] if not zone or i["place"] == LABELS[zone]]
+        near = [i for i in rows if any(a["rule"] in ("breach", "tools", "weapon", "vehicle_returns") for a in i["alerts"])]
+        return ("I cannot tell who anyone is. I can only describe what I saw" + (":\n" + "\n".join(f"- **{i['started']}, {i['place'].lower()}**: {_person_words(i)} [{i['alerts'][-1]['frame']}]" for i in near[:4]) if near else ".") +
+                ("\n\nBeing at the same place around the same time is a possible link, not proof." if len(near) > 1 else ""))
+    if has(r"\bsame (person|man|woman|people|one)\b"):
+        return "I cannot tell. People can only be told apart by clothes, and from the air those are often unclear. Two incidents close in time are a possible link, not proof."
+    if has(r"\b(steal|stole|stolen|taken|theft)\b") and not has(r"\bdrone\b"):
+        return "I logged no theft. I can see people and vehicles, but not whether something is missing. Someone should check the places where alarms were raised."
+    if has(r"\b(okay|ok|alive|hurt|injured|recover\w*|dead)\b") and has(r"\b(person|worker|man|he|she|they|who)\b"):
+        rows = [a for a in use("alerts", watch=watch)["alerts"] if a["rule"] == "person_down"]
+        return "I do not know how they are. " + (f"I last saw {rows[-1]['title'][0].lower() + rows[-1]['title'][1:]} [{rows[-1]['frames'][-1]}]. {rows[-1]['advice']}" if rows else "I logged nobody lying down in this watch.")
+    if has(r"\b(woman|women|girl|lady|boy|child|children|kid|old man)\b"):
+        return "I cannot tell a person's age or sex from the air. I only log a person, their clothes if visible, and what they do." + (" I can show you every person I logged if you ask \"list all people\"." if use("visits", thing="person", watch=watch)["total"] else "")
+    if has(r"\bfalse (alarms?|alerts?|positives?)\b") and not has(r"\brate\b"):
+        off = [a for a in use("alerts", watch=watch)["alerts"] if a["withdrawn"]]
+        return (f"I withdrew {len(off)}:\n" + "\n".join(f"- {a['title']}: {a['withdrawn']}" for a in off) if off else "I withdrew none in this watch.") + "\nOnly a person can confirm whether the others were real. You can mark them on the Handover page."
+    if has(r"\b(mistakes?|wrong about|regret|do better|improve)\b") and has(r"\byou\w*\b"):
+        o = use("overview", watch=watch)
+        gap = max(o["places"], key=lambda p: p["longest_gap_min"])
+        return f"My biggest weakness this watch was the {gap['place'].lower()}: nobody looked at it for {gap['longest_gap_min']} min in a row. " + (f"I also left {len(o['unclear_sightings'])} unclear sightings for a person." if o["unclear_sightings"] else "I left no unclear sightings open.")
+    if has(r"\b(where|how high|how low|what (height|altitude))\b") and has(r"\b(you|the drone|drone)\b") and has(r"\d:\d\d"):
+        t = re.search(r"\b(\d{1,2}):(\d{2})\b", q)
+        got = use("telemetry", watch=watch, time=f"{int(t[1]):02d}:{t[2]}")
+        n, c = got["nearest_look"], got["charging_then"]
+        return (f"I was charging in the dock from {c['start']} to {c['end']}, so nobody was watching. " if c else "") + f"My nearest look was at {n['clock']} over the {n['place'].lower()}, from {n['height_m']:.0f} m [{n['frame']}]."
+    if zone and has(r"\d:\d\d") and has(r"\b(watching|looking|watched|covered|cover)\b"):
+        t = re.search(r"\b(\d{1,2}):(\d{2})\b", q)
+        t = f"{int(t[1]):02d}:{t[2]}"
+        z = use("coverage", watch=watch, zone=zone, time_from=times[0], time_to=times[1])["zones"][0]
+        gap = next((g for g in z["longest_gaps"] if _near(t, g["start"], g["end"])), None)
+        return f"No. Nobody was watching the {z['place'].lower()} from {gap['start']} to {gap['end']}." if gap else f"Yes, I looked at the {z['place'].lower()} around {t}."
+    if zone and has(r"\b(last|latest)\b.*\b(seen|look(ed)?|check(ed)?|visit(ed)?|watched)\b"):
+        c = use("coverage", watch=watch, zone=zone, time_from=times[0], time_to=times[1])
+        gap = next((g for g in c["zones"][0]["longest_gaps"] if g["end"] == c["end"]), None)
+        return f"I last looked at the {LABELS[zone].lower()} at about {gap['start'] if gap else c['end']}, counting up to {c['end']}."
+    if zone and has(r"\b(empty|quiet|nobody|no ?one)\b") and not times[0]:
+        a, v = use("alerts", watch=watch, zone=zone), use("visits", watch=watch, zone=zone)
+        c = use("coverage", watch=watch, zone=zone)["zones"][0]
+        return (f"No. I logged {v['total']} visit{'s' if v['total'] != 1 else ''} there:\n" + "\n".join(f"- **{x['clock']}**: {_plain(x['name'])} [{x['frame']}]" for x in v["visits"][:5]) if v["total"] else f"It looked empty in all {c['looks']} looks") + f"{'.' if not v['total'] else ''}\n\nBut nobody was watching it for {c['unwatched_min']} min in total, so I cannot promise more."
+    if has(r"\bhow long\b.*\b(there|stay\w*|park\w*|around)\b") and _thing(q):
+        f = use("find", thing=_thing(q), watch=watch, zone=zone, limit=99)
+        if f["total"]:
+            a, b = f["frames"][0], f["frames"][-1]
+            return f"I first saw it at {a['clock']} [{a['id']}] and last saw it at {b['clock']} [{b['id']}], at the {b['place'].lower()}. It could have come earlier or stayed longer while nobody was looking."
+    if has(r"\bwhat colou?r\b") and _thing(q):
+        v = use("visits", thing=_thing(q), watch=watch)["visits"]
+        if v:
+            return f"I logged it as: {_plain(v[0]['name'])} [{v[0]['frame']}]."
+    if has(r"\bfence\b.*\b(broken|cut|damaged|open|hole)\b") and has(r"^\W*(is|was|has|are|were)\b"):
+        rows = [a for a in use("alerts", watch=watch)["alerts"] if a["rule"] == "breach" and "fence" in a["title"] and not a["withdrawn"]]
+        return ("Probably. I saw this, so someone should inspect it:\n" + "\n".join(f"- {a['title']} [{a['frames'][-1]}]" for a in rows)) if rows else "I saw nobody cutting or climbing a fence in this watch. I do not inspect the fence itself for damage."
+    if has(r"\b(unusual|strange|odd|weird|interesting|notable|suspicious)\b") and not _thing(q) and not zone or has(r"\b(like i.?m|like i am) (five|5)\b|\bsimple (words|terms)\b"):
+        o = use("overview", watch=watch)
+        return ("These stood out:\n" + "\n".join("- " + _incident(i) for i in o["incidents"])) if o["incidents"] else f"Nothing matched an alarm rule in {o['looks']} looks."
+    if has(r"\b(happen\w*|did (they|he|she) do)\b.*\bafter\b") and not times[0]:
+        rows = use("overview", watch=watch)["incidents"]
+        k = next((n for n, i in enumerate(rows) if any(a["rule"] == "breach" for a in i["alerts"])), None)
+        if k is not None:
+            return f"After the break-in at {rows[k]['started']}:\n" + ("\n".join("- " + _incident(i) for i in rows[k + 1:]) or "- No more incidents")
+    if has(r"\breported\b"):
+        return "I raised the alarm on this page. Calling a guard or the police needs a person's approval, and I do not log what happened after that."
+    if has(r"\bhow many (looks?|frames?|photos?|pictures?|images?)\b"):
+        return f"I took {use('overview', watch=watch)['looks']} looks in this watch."
+    if has(r"\b(which|what|how many|list|name)\b.*\b(zones?|places?|areas?|locations?)\b") and not has(r"\brisk|safe|second|worst|least|most\b"):
+        a = use("about")
+        return f"I watch {len(a['places'])} places: " + ", ".join(a["places"]) + "."
+    if has(r"\b(thermal|infrared|night vision|in the dark|at night)\b") and has(r"\b(can|do|does|have|has)\b.*\b(you|it|the drone)\b"):
+        return "Yes. I look from 60 m on patrol, in thermal from 50 m, and low and close from 25 m. At night an unclear view is checked again before an alarm."
+    if has(r"\b(how fast|top speed|what drone|which drone|drone model|payload|flight time|range)\b"):
+        return "It is a simulated drone, not a real model. It moves between places at about 10 m/s, looks from 25 to 60 m, and goes home when its battery is low."
+    if has(r"\b(what|which) (time|day|date) is it\b|\btoday.?s date\b"):
+        o = use("overview", watch=watch)
+        return f"I have no live clock. You are looking at a recorded watch: {o['title']}, {o['start']} to {o['end']}."
+    if has(r"\bwhat if\b.*\bwind\b|\bwind\b.*\b(too strong|limit|maximum|max)\b"):
+        return f"Above {MAX_WIND_LOW:.0f} m/s I do not fly low. Above {MAX_WIND:.0f} m/s I stay in the dock, and the report says the site was not monitored."
+    if has(r"\bchatgpt|openai|claude|are you (a )?(robot|bot|human|ai|person)\b"):
+        return "I am SkyPatrol, a drone security agent, not a person. " + use("about")["models"]
+    if has(r"^\W*(thanks?|thank you|good night|bye|ok(ay)?|cool|nice|great)\b"):
+        return "You are welcome. Ask me anything about the watch."
+    if has(r"\b(stupid|idiot|useless|dumb|bad bot)\b"):
+        return "Sorry that did not help. Tell me a place, a time or a thing, and I will look it up."
+    if has(r"\b(number|licen[cs]e|registration) ?plates?\b"):
+        return "I cannot read number plates from the air. I only log a vehicle's colour, make and place. A guard should note the plate."
+    if has(r"\b(armed|weapons?|guns?|kni(fe|ves)|firearms?|pistol|rifle)\b") and not has(r"\b(ever|all|any night)\b"):
+        got = use("alerts", watch=watch)
+        armed, tools = [a for a in got["alerts"] if a["rule"] == "weapon"], [a for a in got["alerts"] if a["rule"] in ("breach", "tools")]
+        if armed:
+            return "Yes. " + "; ".join(f"{a['title']} [{a['frames'][-1]}]" for a in armed[:3]) + "."
+        return "I logged no weapon. " + (f"But these people had tools or were breaking in, so treat them as dangerous:\n" + "\n".join(f"- {a['title']} [{a['frames'][-1]}]" for a in tools[:3]) if tools else "A small weapon could still be missed from the air.")
+    if has(r"\b(wearing|clothes|clothing|dressed|look(ed)? like|describe)\b") and has(r"\b(person|man|woman|he|she|they|intruder|thief|people|who|someone)\b"):
+        got = use("visits", thing="person", watch=watch, zone=zone)
+        rows = [v for v in got["visits"] if re.search(r"cutting|forcing|climbing|loitering|lying|hoodie|jacket|vest", v["name"])] or got["visits"]
+        return ("This is all I logged about people. From the air I often cannot make out clothes.\n" + "\n".join(f"- **{v['clock']}, {v['place'].lower()}**: {_plain(v['name'])} [{v['frame']}]" for v in rows[:6])) if rows else "I logged no people in this watch."
+    if has(r"\b(is|are|was|were)\b.*\b(safe|secure|clear|ok|okay|fine)\b") and (zone or has(r"\b(site|we|it|everything|place|now)\b")):
+        c = use("coverage", watch=watch, zone=zone)["zones"]
+        a = use("alerts", watch=watch, zone=zone)
+        live = [x for x in a["alerts"] if not x["withdrawn"]]
+        where = LABELS[zone].lower() if zone else "site"
+        worst = max((g["minutes"] for z in c for g in z["longest_gaps"]), default=0)
+        return (f"I cannot call the {where} safe. " + (f"There {'was 1 alert' if len(live) == 1 else f'were {len(live)} alerts'} there:\n" + "\n".join(f"- {x['title']} ({x['severity']}) [{x['frames'][-1]}]" for x in live[:4]) if live else "I raised no alert there.") +
+                f"\n\nNobody was watching for up to {worst} min in a row.")
+    if has(r"\b(weather|rain(ing|y)?|snow|storm|temperature|fog|cold|hot)\b"):
+        t = use("telemetry", watch=watch)
+        if has(r"\bcan (you|it|the drone)\b"):
+            return f"I have no rain rule. I only check wind: no low flying above {MAX_WIND_LOW:.0f} m/s and no flying at all above {MAX_WIND:.0f} m/s. A real drone would also need its own rain limit."
+        return f"I only log wind, not rain or temperature. The wind was {t['lowest_wind']} to {t['highest_wind']} m/s, {t['average_wind']} on average."
+    if has(r"\bcharg(e|ed|es|ing)\b") and not has(r"\d:\d"):
+        got = use("telemetry", watch=watch)["charging"]
+        total = sum(c["minutes"] for c in got)
+        return (f"I charged {len(got)} times, {total} min in total. Nobody was watching the site then.\n" + "\n".join(f"- {c['start']} to {c['end']}" for c in got)) if got else "I did not charge in this watch."
+    if has(r"\b(shift|watch|patrol|night)\b.*\b(start(ed)?|begin|began|end(ed)?|finish(ed)?|over)\b|\bwhat time\b.*\b(start|end)") and not has(r"\bafter|before\b.*\d"):
+        o = use("overview", watch=watch)
+        return f"This watch ran from {o['start']} to {o['end']}, with {o['looks']} looks."
+    if has(r"\b(police|ambulance|medic|guards?)\b.*\b(come|came|arrive|arrived|respond\w*|show up)\b"):
+        return "I do not know. I can ask for a guard or the police, but a person must approve it, and I do not log who arrived."
+    if has(r"\b(should|do) (i|we) (call|phone|contact|need)\b.*\b(police|cops|guards?|ambulance|medic|fire)\b|\bcall the police\b"):
+        rows = [i for i in use("overview", watch=watch)["incidents"] if i["severity"] == "critical"]
+        return ("Yes, if the person may still be there. " if any("police" in i["advice"].lower() for i in rows) else "For these, follow the advice below. ") + "Critical incidents:\n" + "\n".join(f"- **{i['started']}, {i['place'].lower()}**: {i['advice']} [{i['alerts'][-1]['frame']}]" for i in rows[:4]) if rows else "Nothing in this watch needs the police."
+    if has(r"\bwhere\b.*\b(now|currently|go|gone|went)\b"):
+        got = use("visits", thing=_thing(q) or "person", watch=watch)
+        v = got["visits"][-1] if got["visits"] else None
+        return (f"I do not know where it is now. I last logged {_plain(v['name'])} at the {v['place'].lower()}, first seen at {v['clock']} [{v['frame']}]." if v else "I have no record of that.")
+    if has(r"\b(real|fake|simulated|actual|genuine|live)\b.*\b(footage|video|camera|drone|data|photos?|site|images?|incident)\b|\b(footage|video|photos?|data)\b.*\b(real|fake|simulated)\b"):
+        use("about")
+        return "The site, the drone and the incidents are simulated. The photos and videos are real drone footage of other places, used as stand-ins. The page says which is which."
+    if has(r"\b(which|what)\b.*\b(model|llm|ai|gpt|gemini|technology|tech)\b"):
+        return use("about")["models"] + " Fixed rules decide every alarm, never the AI."
+    if has(r"\b(accura\w+|reliab\w+|how (good|often) are you|error rate|false alarms? rate|how well)\b"):
+        a = use("about")["accuracy"]
+        return f"On {a['simulated_nights']} simulated nights I caught {a['threats_caught_pct']}% of planted threats with {a['false_alarms_per_night']} false alarms a night. A drone on a fixed loop caught {a['fixed_loop_caught_pct']}%. These are simulated nights, so they do not predict a real site."
+    if has(r"\b(cost|price|expensive|cheap|budget)\b"):
+        return f"The AI would cost about ${use('about')['accuracy']['ai_cost_dollars_per_month']} a month for one drone. That is an estimate and leaves out the drone, its dock and staff."
+    if has(r"\b(can.?t|cannot|can not|unable|limits?|limitations?|weakness\w*)\b.*\b(you|do|your)\b|\byour (limits?|limitations?|weakness\w*)\b"):
+        a = use("about")
+        return "What I cannot do:\n" + "\n".join(f"- {x[0].upper() + x[1:]}" for x in [*a["cannot_do"], *a["limits"][:5]])
+    if has(r"\b(two|both|several|multiple|many)\b.*\b(alarms?|alerts?|incidents?|at once|same time)\b") and has(r"\b(if|when|happens?|would)\b"):
+        return "I have one drone, so I pick. Each option is scored by how risky the place is, how long it has been unseen and how likely a look is to settle the question, for each minute of flight. The other place waits, and I log it as unwatched."
+    if has(r"\b(stolen|hacked|jammed|shot down|hijack\w*|loses? (signal|power))\b") and has(r"\b(if|what|could|can)\b"):
+        return "This demo does not simulate that. If the drone stopped, every place would count as unwatched from then on, and the handover would say so. A real site would need a second drone or guards as backup."
+    if has(r"\bhow (many times|often)\b.*\b(look|check|visit|fly|flew|patrol)") and has(r"\byou|drone\b"):
+        c = use("coverage", watch=watch, zone=zone, time_from=times[0], time_to=times[1])["zones"]
+        return "\n".join(f"I looked at the {z['place'].lower()} {z['looks']} times. It was unwatched for {z['unwatched_min']} min in total." for z in c) if zone else f"I made {sum(z['looks'] for z in c)} looks:\n" + "\n".join(f"- {z['place']}: {z['looks']}" for z in c)
+    if has(r"\b(percent\w*|%|how much of|how long)\b.*\b(watch(ed|ing)?|cover(ed|age)?|seen|look(ed|ing)?|unwatched|unseen)\b"):
+        got, o = use("coverage", watch=watch, zone=zone), use("overview", watch=watch)
+        h = lambda t: int(t[:2]) * 60 + int(t[3:])
+        span = (h(o["end"]) - h(o["start"])) % 1440
+        return "\n".join(f"The {z['place'].lower()} was watched for about {round(100 - 100 * z['unwatched_min'] / span)}% of the watch, {span - z['unwatched_min']} of {span} min." for z in got["zones"])
+    if has(r"\b(first|last|latest|earliest)\b.*\b(happen\w*|thing|incident|alert|event)\b|\bhappen\w* (first|last)\b"):
+        rows = use("overview", watch=watch)["incidents"]
+        if not rows:
+            return "There were no incidents in this watch."
+        i = rows[-1] if has(r"\b(last|latest)\b") else rows[0]
+        return f"The {'last' if i is rows[-1] and has(r'last|latest') else 'first'} incident was {_incident(i)}."
+    if has(r"\bwhy\b.*\b(go|went|fly|flew|look(ed)?|come|came|drop(ped)?)\b.*\b(low|lower|close|closer|down|again|back|thermal)\b|\bwhy\b.*\b(second look|check again)\b"):
+        return use("about")["second_look"]
+    if has(r"\bwhy\b.*\b(no|not|n't|did ?n.?t|never)\b.*\b(alert|alarm|raise|warn)"):
+        a, c = use("alerts", watch=watch, zone=zone), use("coverage", watch=watch, zone=zone)["zones"]
+        live = [x for x in a["alerts"] if not x["withdrawn"]]
+        place = f" at the {LABELS[zone].lower()}" if zone else ""
+        if live:
+            return f"I did raise {len(live)} alert{'s' if len(live) != 1 else ''}{place}:\n" + "\n".join(f"- {x['title']} [{x['frames'][-1]}]" for x in live[:4])
+        return f"Nothing I saw{place} matched an alarm rule in {sum(z['looks'] for z in c)} looks. Something could still have happened in the {max((g['minutes'] for z in c for g in z['longest_gaps']), default=0)} min when nobody was looking."
+    if has(r"\bhow (sure|confident|certain)\b|\bconfidence\b"):
+        got = use("alerts", watch=watch, zone=zone)["alerts"]
+        t = times[0] and next((x for x in got if _near(x["clock"], *times)), None)
+        x = t or next((x for x in got if x["severity"] == "critical"), None)
+        if x:
+            return (f"{'Withdrawn: a closer look showed it was not a threat' if x['withdrawn'] else 'Confirmed by a clear look' if x.get('confirmed', True) else 'Not confirmed yet'}: {x['title']} [{x['frames'][-1]}]. I do not give a percentage, because I cannot measure one for a single sighting.")
+    if has(r"\b(fires?|smoke|burning)\b") and not has(r"\b(ever|all|any night|this week|which night)\b"):
+        got = [a for a in use("alerts", watch=watch, zone=zone)["alerts"] if a["rule"] == "fire"]
+        live = [a for a in got if not a["withdrawn"]]
+        seen = use("find", thing="fire", watch=watch, zone=zone)
+        if live:
+            return "Yes. " + "; ".join(f"{a['title']} [{a['frames'][-1]}]" for a in live) + "."
+        return "No fire was confirmed in this watch." + (f" One look seemed like smoke, but a closer look ruled it out [{seen['frames'][0]['id']}]." if seen["total"] else "") + " A fire that started while nobody was looking would not be in my log."
+    if has(r"\bhow many\b.*\b(people|persons?|men|visitors?|intruders?|vehicles?|cars?)\b") and (times[0] or times[1]):
+        kind = "vehicle" if has(r"vehicles?|cars?") else "person"
+        rows = [v for v in use("visits", thing=kind, watch=watch, zone=zone)["visits"] if _near(v["clock"], times[0] or v["clock"], times[1] or v["clock"])]
+        when = f"between {times[0]} and {times[1]}" if times[0] and times[1] else "then"
+        what = "vehicle" if kind == "vehicle" else "visit by people"
+        return (f"I logged {len(rows)} {what if len(rows) == 1 else what.replace('vehicle', 'vehicles').replace('visit ', 'visits ')} starting {when}.\n" + "\n".join(f"- **{v['clock']}, {v['place'].lower()}**: {_plain(v['name'])} [{v['frame']}]" for v in rows) +
+                ("\n\nTwo visits could be the same person. I can only go by clothes." if kind == "person" and len(rows) > 1 else "")).strip() + ("" if rows else " Someone could have come while nobody was looking.")
+    if has(r"\b(guards?|staff|workers?)\b") and has(r"\b(suspicious|wrong|bad|odd|strange|steal\w*|break\w*|involved)\b"):
+        rows = [a for a in use("alerts", watch=watch)["alerts"] if re.search(r"\b(guard|staff|worker)\b", a["title"].lower()) and not a["withdrawn"]]
+        return ("Yes. " + "; ".join(f"{a['title']} [{a['frames'][-1]}]" for a in rows) + ". A uniform does not prove someone is a guard.") if rows else "No alert in this watch involves a guard or staff. I only see uniforms, and anyone can wear one."
+    if has(r"\b(everything|all) (about|on)\b|\btell me (more )?about\b") and _thing(q):
+        got = use("visits", thing=_thing(q), watch=watch)
+        links = [i for i in use("overview", watch=watch)["incidents"] if any(w in i["title"].lower() for w in _thing(q).split())]
+        if got["visits"]:
+            return "Here is what I have:\n" + "\n".join(f"- **{v['clock']}, {v['place'].lower()}**: {_plain(v['name'])} [{v['frame']}]" for v in got["visits"][:6]) + ("\n\nIncidents:\n" + "\n".join("- " + _incident(i) for i in links) if links else "")
+    if has(r"\b(list|which|what|all)\b.*\b(vehicles?|cars?|people|persons?|animals?)\b") and not has(r"\b(doing|wearing|happen\w*)\b"):
+        kind = "vehicle" if has(r"vehicles?|cars?") else "animal" if has(r"animals?") else "person"
+        got = use("visits", thing=kind, watch=watch, zone=zone)
+        return f"{got['total']} visit{'s' if got['total'] != 1 else ''} by {'vehicles' if kind == 'vehicle' else 'animals' if kind == 'animal' else 'people'}:\n" + "\n".join(f"- **{v['clock']}, {v['place'].lower()}**: {_plain(v['name'])} [{v['frame']}]" for v in got["visits"][:8]) + (f"\n- and {got['total'] - 8} more" if got["total"] > 8 else "") if got["total"] else f"I logged no {'people' if kind == 'person' else kind + 's'} in this watch."
+    if has(r"\bdock\b") and has(r"\b(where|coordinates?|gps|position|location)\b"):
+        return f"The dock is at {SITE['lat']:.5f}, {SITE['lon']:.5f}, in the middle of the simulated site."
+    return None
+
+
+def _near(t, lo, hi):
+    h = lambda x: int(x[:2]) * 60 + int(x[3:])
+    return hi is not None and (h(t) - h(lo)) % 1440 <= (h(hi) - h(lo)) % 1440
+
+
 def _drone_question(q, use, watch, at):
     """Questions about the drone itself. Without this, "did the drone crash at 01:07?" was answered "Yes, in 5 frames"."""
-    if re.search(r"\b(crash(ed)?|broken?|damaged|malfunction\w*|fail(ed|ure)?|lost signal|fell|shot down)\b", q) and re.search(r"\b(drone|you|it)\b", q):
+    if re.search(r"\b(crash(ed)?|hit|collided?|broken?|damaged|malfunction\w*|fail(ed|ure)?|lost signal|fell|shot down)\b", q) and re.search(r"\b(drone|you|it)\b", q):
         got = use("telemetry", watch=watch, time=at)
         n = got.get("nearest_look")
         return "No crash is recorded. " + (f"The drone was working at {n['clock']}: battery {n['battery_pct']:.0f}%, {n['height_m']:.0f} m high over {n['place'].lower()} [{n['frame']}]." if n
@@ -252,15 +513,18 @@ def _answer_offline(q, tools, watches, current):
     if re.search(r"\b(koi|kaun|kon|kisi)\b.*\b(aaya|aya|aaye|tha|the)\b", q):       # Hinglish: "raat ko koi aaya tha?"
         thing = "person"
         q += " how many"
-    clocks = re.findall(r"\b\d{1,2}:\d{2}\b", q)
+    clocks = [f"{int(h) % 12 + (12 if x == 'pm' else 0) if x else int(h):02d}:{m}" for h, m, x in re.findall(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?\b", q)]
+    plain = _plain_question(q, use, watch or current, zone, (t0, t1))
+    if plain:
+        return dict(answer=plain, used=used)
     drone = _drone_question(q, use, watch or current, clocks[0] if clocks else None)
     if drone:
         return dict(answer=drone, used=used)
-    whole = _overview_question(q, use, watch or current, _watches(q, watches))
+    whole = _overview_question(q, use, watch or current, _watches(q, watches), current)
     if whole:
         return dict(answer=whole, used=used)
     if re.search(r"\b(battery|charge|wind|windy|altitude|height|gps|telemetry)\b", q):
-        at = re.search(r"\b\d{1,2}:\d{2}\b", q)
+        at = clocks
         got = use("telemetry", watch=watch or current, time=at[0] if at else None)
         if at:
             n = got["nearest_look"]
@@ -327,7 +591,7 @@ def _answer_offline(q, tools, watches, current):
         got = use("objects", watch=watch)
         names = [" ".join(x for x in (o["colour"] if o["kind"] == "vehicle" else None, o["make"], o["label"] or o["kind"]) if x) for o in got["things"]]
         return dict(answer="I saw: " + ", ".join(list(dict.fromkeys(names))[:12]) + ".", used=used)
-    if not thing and not zone and not t0:
+    if (not thing and not zone and not t0) or re.search(r"\bwhat (should|does|do) (the |a )?(guards?|staff)\b", q):
         return dict(answer=HELP, used=used)
     got = use("find", thing=thing or None, zone=zone, watch=watch, time_from=t0 if watch else None, time_to=t1 if watch else None)
     if not got["total"] and thing and not zone and not t0 and not t1 and watch:     # not tonight: look at the other watches too
@@ -337,8 +601,12 @@ def _answer_offline(q, tools, watches, current):
     where = (f" at {LABELS[zone].lower()}" if zone else "") + (f" between {t0 or 'the start'} and {t1 or 'the end'}" if t0 or t1 else "")
     if got["total"]:
         many = len(got["nights"]) > 1
+        presence = re.match(r"\W*(was|were|is|are|has|have|had|did|do|does|any|anyone|anybody|anything|someone)\b", q) and re.search(r"\b(any\w*|there|see|saw|seen|spot\w*|someone|somebody|come|came|enter\w*|pass\w*|appear\w*|visit\w*|today|tonight|at)\b", q)
+        lead_in = "Yes, in" if presence else "I have it in"
         shown = [got["frames"][0]] + ([got["frames"][-1]] if len(got["frames"]) > 1 else [])
-        text = ("" if t0 or zone or many or watch else f"Not in this watch, but on {got['frames'][0]['watch']}. ") + f"Yes, in {got['total']} frame{'s' if got['total'] != 1 else ''}{where}" + (f" over {len(got['nights'])} watches" if many else "") + ". "
+        if all(f.get("note") for f in got["frames"]) and got["total"] <= len(got["frames"]) and presence:
+            lead_in = "Not confirmed. A first look suggested it in"
+        text = ("" if t0 or zone or many or watch else f"Not in this watch, but on {watches.get(got['frames'][0]['watch'], got['frames'][0]['watch'])}. ") + f"{lead_in} {got['total']} frame{'s' if got['total'] != 1 else ''}{where}" + (f" over {len(got['nights'])} watches" if many else "") + ". "
         text += ("First: " if len(shown) > 1 else "") + _cite(shown[0], many) + "." + (f" Last: {_cite(shown[-1], many)}." if len(shown) > 1 else "")
     else:
         text = f"I did not see {'anyone' if thing in ('anyone', 'anybody', 'people', 'person') else ('any ' + thing) if thing else 'anything'}{where}."
@@ -354,7 +622,7 @@ def _answer_offline(q, tools, watches, current):
 
 
 def ask(question, index, watches, current, jobs=None, history=()):
-    names = ("find", "visits", "alerts", "coverage", "objects", "overview", "timeline", "telemetry")
+    names = ("find", "visits", "alerts", "coverage", "objects", "overview", "timeline", "telemetry", "frame")
     tools = {n: _clean(getattr(index, n)) for n in names} | dict(about=lambda **_: about())
     got, by = None, "offline"
     if jobs and jobs.client.ready():

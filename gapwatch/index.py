@@ -242,6 +242,16 @@ class Index:
             r["place"] = LABELS.get(r.pop("zone"), "Dock")
         return dict(watch=watch, start=clock(t0), end=clock(t1), total=len(rows), events=rows[:40])
 
+    def frame(self, id):
+        """One look by its number: when, where, what the camera described and what was understood."""
+        rows = self._rows("select f.id, f.watch, f.clock, f.zone, f.view, f.text, f.alt height_m, f.battery battery_pct, group_concat(s.says, '; ') understood "
+                          "from frames f left join sightings s on s.frame = f.id where f.id = ? group by f.id", (str(id).strip().strip("[]").upper(),))
+        if not rows:
+            raise ValueError(f"there is no frame {id}")
+        r = rows[0]
+        r["place"] = LABELS[r.pop("zone")]
+        return dict(r, understood=r["understood"] or "nothing there", total=1)
+
     def telemetry(self, watch, time=None):
         """Drone readings: at one time (the nearest look), or the range over the whole watch."""
         t0, t1 = self._span(watch, time, None)
@@ -253,4 +263,6 @@ class Index:
             return dict(asked=time, nearest_look=row, charging_then=dict(start=clock(near["t"]), end=clock(near["until"])) if near else None)
         row = self._rows("select min(battery) lowest_battery, max(battery) highest_battery, min(wind) lowest_wind, max(wind) highest_wind, round(avg(wind),1) average_wind "
                          "from frames where watch = ?", (watch,))[0]
-        return dict(watch=watch, units="battery in %, wind in m/s", **row)
+        docked = [s for s in self.runs[watch]["steps"] if s["view"] == "dock" and not s.get("grounded")]
+        return dict(watch=watch, units="battery in %, wind in m/s", **row,
+                    charging=[dict(start=clock(s["t"]), end=clock(s["until"]), minutes=round((s["until"] - s["t"]) / 60)) for s in docked if s["until"] > s["t"]])

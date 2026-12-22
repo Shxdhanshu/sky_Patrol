@@ -43,6 +43,8 @@ I tried to break the live version on purpose. These choices changed:
 | Train a small model ourselves | A ready-made detector | Small enough to run in the browser, no licence limits, and we can explain every part |
 | Hold back whole flights | The dataset's own split | Neighbouring frames of one flight are nearly the same photo |
 | Photos are stand-ins | Pretend they show the incidents | The dataset has no break-ins. Saying otherwise would be false |
+| Draw our own scene in 3D | Generate fake photos with AI | It shows the real event from any angle, and nobody can mistake it for evidence |
+| Reject two datasets | Use everything found | One was computer-game pictures. Another had no clear photo licence |
 | Show "no photo fits" for fires, animals and leaks | Show something close | A wrong picture is worse than none |
 
 ## Tried and dropped
