@@ -6,6 +6,8 @@ end = "05:00"
 wind = 5
 wording = "dev"
 story = "Guards, a dog, a loose tarp and one parked van. Only the van deserves a look."
+# the visitor list the site gives the agent. This is not the answer key: the agent may read it
+expected = [ { colour = "white", make = "Tata", zone = "loading_bay", from = "22:00", to = "23:15" } ]
 actor = [
   { id = "delivery", truth = "delivery", zone = "loading_bay", from = "22:20", to = "23:00", expect = "quiet" },
   { id = "guard-1",  truth = "guard",    zone = "main_gate",   from = "23:55", to = "00:15", expect = "quiet" },

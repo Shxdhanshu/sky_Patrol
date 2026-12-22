@@ -2,24 +2,27 @@
 
 **A coverage-aware drone security analyst** built for fixed sites with one drone and one battery.
 
+**[Live Demo → https://skypatrol-rho.vercel.app](https://skypatrol-rho.vercel.app)** · [Results](#core-results) · [Architecture](#architecture) · [Quick Start](#quick-start) · [API](#api-reference)
+
 SkyPatrol solves two problems static cameras cannot:
 
 1. **Verifies before it alarms.** Unclear or high-altitude night sightings trigger a low-altitude or thermal follow-up pass before raising an alert.
 2. **Tracks what went unseen.** *"No one detected — zone was unwatched from 00:10 to 00:22"* is kept strictly separate from *"nobody was there."*
 
-Every extra close-up look spends battery and time that another zone goes unwatched. SkyPatrol scores patrol stops, follow-up checks, and check-backs on one scale and measures that trade-off across 200 unseen simulated nights.
+Every extra close-up look spends battery and time that another zone goes unwatched. SkyPatrol scores patrol stops, follow-up checks, and check-backs on one scale and measures that trade-off across 200 simulated nights.
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel&logoColor=white)](https://skypatrol-rho.vercel.app)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5%20Search-003B57?logo=sqlite&logoColor=white)
 ![Gemini + Groq](https://img.shields.io/badge/LLM-Gemini%20%E2%86%92%20Groq%20Fallback-f59e0b)
-![CI](https://img.shields.io/badge/tests-105%20passing-10b981)
+![CI](https://img.shields.io/badge/tests-141%20passing-10b981)
 
 ---
 
 ## Core Results
 
-Evaluated on **200 unseen simulated nights** (606 planted threats, seeds `9000–9199`, never used during tuning). Rebuild anytime with:
+Evaluated on **200 simulated nights** (606 planted threats, seeds `9000–9199`, not used to choose settings). Rebuild anytime with:
 
 ```bash
 python scripts/build_results.py
@@ -29,19 +32,22 @@ python scripts/build_results.py
 
 | Policy | Threats caught | False alarms / night | Handed to human / night | Max blind gap |
 |---|---:|---:|---:|---:|
-| Fixed loop | 65.2% | 1.64 | 23.6 | 29.0 min |
-| + Second look | 81.4% | 0.03 | 0.72 | 30.0 min |
-| + Blind-spot handling | 67.7% | 1.69 | 25.9 | 14.4 min |
-| **Both (SkyPatrol)** | **89.8%** | **0.07** | **0.35** | **15.9 min** |
+| Fixed loop | 65.2% | 1.64 | 26.02 | 29.0 min |
+| + Second look | 80.9% | 0.04 | 0.66 | 30.0 min |
+| + Blind-spot handling | 67.8% | 1.69 | 28.73 | 14.4 min |
+| **Both (SkyPatrol)** | **92.2%** | **0.10** | **0.46** | **16.0 min** |
+| Both, with fence sensors on | 93.2% | 0.12 | 0.46 | 16.5 min |
 
 ### Held-out wording (unseen phrasing, 200 nights)
 
 | Configuration | Sentences understood | Recall | False alarms / night | Handed to human / night | Max blind gap |
 |---|---:|---:|---:|---:|---:|
-| Offline parser only | `25 / 40` (0 unsafe) | 64.2% | 0.98 | 3.42 | 19.4 min |
-| **+ LLM fallback (Gemini → Groq)** | **`37 / 40` (0 unsafe)** | **79.5%** | 1.61 | **1.75** | **17.4 min** |
+| Offline parser only | `25 / 40` (0 unsafe) | 62.7% | 0.38 | 3.14 | 17.5 min |
+| **+ LLM (Gemini → Groq)** | **`37 / 40` (0 unsafe)** | **78.4%** | 0.94 | **1.80** | **16.7 min** |
 
-Adding the LLM lifts held-out threat recall by **+15.3 points** and nearly halves unresolved escalations (`3.42 → 1.75/night`), with accepted readings cached in `data/llm_cache.json` so the live demo works without burning quota. *(The uptick in false alarms reflects a known trade-off: some harmless held-out phrasing was parsed into active objects without matching an exemption role like `guard`/`courier`.)*
+With the LLM, threats caught on new wording go up by **15.7 points** and cases handed to a person drop from 3.14 to 1.80 a night. The cost is more false alarms (0.38 to 0.94). LLM readings are saved in `data/llm_cache.json`, so these scores can be rebuilt without spending quota.
+
+These nights are computer-made, so the scores compare the versions with each other. They do not predict results at a real site. The scores were rebuilt after the last round of fixes, on the same seeds. See [docs/DECISIONS.md](docs/DECISIONS.md) for what changed.
 
 ---
 
@@ -50,8 +56,12 @@ Adding the LLM lifts held-out threat recall by **+15.3 points** and nearly halve
 - **Cheap-first hybrid parsing:** Fast deterministic parser handles known phrasing in <1 ms; unfamiliar wording routes to **Gemini** with automatic failover to **Groq** on `429`/`5xx`/timeouts.
 - **Evidence-checked LLM guardrails:** LLM outputs must pass Pydantic schema validation, exact substring quoting, and cannot erase a danger found offline. Q&A answers must cite real frame IDs and timestamps returned by SQLite tools.
 - **Deterministic alert rules (`data/rules.toml`):** Models only describe frames — fixed rules decide severity, incidents, and required human approvals.
-- **Operator verdicts with a hard safety floor:** Operators can confirm incidents or dismiss suppressible `medium`/`high` alerts as false alarms. Critical rules (`breach`, `tools`, `fire`, `person_down`) can never be silenced.
+- **Operator verdicts with a hard safety floor:** Operators can confirm incidents or dismiss suppressible `medium`/`high` alerts as false alarms. Critical rules (such as `breach`, `tools`, `fire`, `weapon`, `hazard`, `person_down`) can never be silenced.
 - **Agent loop with 9 lookup tools:** the model chooses lookups (`overview`, `timeline`, `find`, `visits`, `alerts`, `coverage`, `telemetry`, `objects`, `about`), can look again, remembers the last three questions, and gets one chance to correct an answer that fails the evidence check. One provider handles a question from start to end; if it fails, the next one restarts it.
+- **Uniforms do not excuse serious acts:** a person in a guard uniform cutting the fence still raises a critical alert.
+- **Visitor list:** expected vehicles for a watch are listed in its file. Unlisted ones get no free pass.
+- **Fence sensors (optional):** a trip on the fence sends the drone to look. The sensor alone never raises an alert.
+- **Honest about bad weather:** if wind keeps the drone on the ground, the answer is "not monitored", never "no incidents".
 - **Visit counting and recommendations:** "How many times did the F150 come?" returns visits with times, not frames. Every rule carries fixed advice, shown on each incident and used in answers; the LLM may only repeat it.
 - **SQLite exact index + FTS5 search:** Exact time/zone/coverage queries combined with `/api/search` FTS5 full-text lookup (automatic `LIKE` fallback if FTS5 is absent).
 - **Interactive tactical console (`web/`):**
@@ -92,7 +102,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 cp .env.example .env   # optional: add GEMINI_API_KEY and/or GROQ_API_KEY
 uvicorn app:app --reload   # http://localhost:8000
-pytest -q                  # 105 tests, runs fully offline
+pytest -q                  # 141 tests, runs fully offline
 ```
 
 `.env` is automatically loaded by `gapwatch/llm/client.py` (zero extra dependencies) and ignored by `.gitignore`. **Never commit API keys.**
@@ -144,5 +154,20 @@ Set these environment variables in your host's dashboard (never in Git):
 
 - Three held-out sentences pass the offline dictionary with zero `unknown` words, so the LLM fallback is not triggered on them.
 - Night sightings are matched by description; two identically dressed people in the same zone within 12 minutes can merge.
-- Staff/guard uniforms are trusted at face value in the current ruleset.
+- Uniforms are still trusted for ordinary behaviour, such as walking around at night.
+- Tools carried in daytime raise no alert unless the person is doing something with them.
+- A crying child has no rule of its own. It only shows up as someone staying too long.
+- On the Friday watch (wording the reader never saw) the replay misses a lock being forced and raises one false alarm about haze.
+- Offline, text in other languages goes to a person instead of being read.
+- Free Gemini and Groq quotas can run out. The site then falls back to simpler offline answers.
 - Rate limiting (`app.py`) is in-memory per server process.
+
+## How AI Was Used
+
+AI tools were allowed for this assignment. Claude wrote most of the first version of the code, the tests and these documents from my prompts. It also attacked the live site to look for loopholes, and wrote the fixes. The log of what broke and what changed is in [docs/PROMPT_LOG.md](docs/PROMPT_LOG.md).
+
+At run time, Gemini and Groq read unfamiliar wording, describe uploaded photos and answer questions. They never decide an alert. The rules file does.
+
+## Third-Party Work
+
+FastAPI, Uvicorn, Pydantic and httpx (Python packages), pytest for tests, web fonts and shields.io badges. The site, watches, frame captions and scores were made for this project. No code was copied from other submissions. The READMEs of public submissions were checked only to see which ideas were already common.

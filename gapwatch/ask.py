@@ -4,7 +4,7 @@ import re
 from gapwatch.reader import ACTIVITY, COLOURS, KIND, MAKES, ROLE
 from gapwatch.planner import MAX_WIND, MAX_WIND_LOW, RESERVE
 from gapwatch.rules import RULES
-from gapwatch.site import LABELS, SITE
+from gapwatch.site import LABELS, SITE, clock
 
 ZONE_WORDS = {"main gate": "main_gate", "gate": "main_gate", "garage": "garage", "parking": "parking", "car park": "parking", "loading": "loading_bay",
               "bay": "loading_bay", "east fence": "east_fence", "east": "east_fence", "north fence": "north_fence", "north": "north_fence",
@@ -126,6 +126,8 @@ def _plain(name):
 
 
 def _cite(f, many):
+    if f.get("note"):
+        return f"{f['says'].split('; ')[0]} at {f['place'].lower()}, {f['clock']} ({f['note'].replace('first impression from high up, ', '')}) [{f['id']}]"
     return f"{f['says'].split('; ')[0]} at {f['place'].lower()}, {f['clock']}{' (' + f['watch'] + ')' if many else ''} [{f['id']}]"
 
 
@@ -149,11 +151,15 @@ def _incident(i):
 
 def _report(o):
     n = len(o["incidents"])
+    if not o["looks"]:
+        return f"{o['title']}: **this night was not monitored.** The wind was too strong to fly, so I cannot say whether anything happened. Send a guard round and check the fences."
     parts = [f"{o['title']}: {n or 'no'} incident{'s' if n != 1 else ''} in {o['looks']} looks between {o['start']} and {o['end']}."]
     if n:
         parts.append("## What happened\n" + "\n".join("- " + _incident(i) for i in o["incidents"]))
         todo = sorted((i for i in o["incidents"] if not i["status"].startswith(("withdrawn", "false_alarm")) or i["status"] == "false_alarm_kept_active"), key=lambda i: RANK[i["severity"]])
         parts.append("## What to do\n" + "\n".join(f"- **{i['place']}**: {i['advice']}" for i in todo))
+    if o["grounded_by_wind_min"]:
+        parts[0] += f" **The drone was grounded by wind for {o['grounded_by_wind_min']} min.**"
     gaps = sorted(o["places"], key=lambda p: -p["longest_gap_min"])[:2]
     parts.append("## What I did not see\n" + "\n".join(f"- **{p['place']}**: up to {p['longest_gap_min']} min in a row with nobody watching" for p in gaps) +
                  (f"\n- {len(o['unclear_sightings'])} unclear sighting{'s' if len(o['unclear_sightings']) != 1 else ''} still need a person" if o["unclear_sightings"] else ""))
@@ -190,7 +196,43 @@ def _overview_question(q, use, watch, named):
 
 
 def ask_offline(q, tools, watches, current):
+    try:
+        return _answer_offline(q, tools, watches, current)
+    except ValueError as e:         # a time outside the watch, for example
+        return dict(answer=f"I have no records for that: {e}.", used=[])
+
+
+def _drone_question(q, use, watch, at):
+    """Questions about the drone itself. Without this, "did the drone crash at 01:07?" was answered "Yes, in 5 frames"."""
+    if re.search(r"\b(crash(ed)?|broken?|damaged|malfunction\w*|fail(ed|ure)?|lost signal|fell|shot down)\b", q) and re.search(r"\b(drone|you|it)\b", q):
+        got = use("telemetry", watch=watch, time=at)
+        n = got.get("nearest_look")
+        return "No crash is recorded. " + (f"The drone was working at {n['clock']}: battery {n['battery_pct']:.0f}%, {n['height_m']:.0f} m high over {n['place'].lower()} [{n['frame']}]." if n
+                                           else f"Its battery stayed between {got['lowest_battery']:.0f}% and {got['highest_battery']:.0f}% in the air.")
+    if re.search(r"\b(flying|airborne|in the air|docked|charging|in the dock)\b", q) and at:
+        got = use("telemetry", watch=watch, time=at)
+        if got["charging_then"]:
+            return f"No, I was in the dock at {at}, from {got['charging_then']['start']} to {got['charging_then']['end']}. Nobody was watching then."
+        n = got["nearest_look"]
+        return f"Yes, I was in the air around {at}. My nearest look was over {n['place'].lower()} at {n['clock']} [{n['frame']}]."
+    if re.search(r"\b(gps|coordinates?|exact (position|location)|latitude)\b", q):
+        inc = use("overview", watch=watch)["incidents"]
+        if inc and not at:
+            rows = []
+            for i in inc[:4]:
+                n = use("telemetry", watch=watch, time=i["alerts"][-1]["clock"])["nearest_look"]
+                rows.append(f"- **{i['alerts'][-1]['clock']}, {i['place'].lower()}**: {n['lat']:.5f}, {n['lon']:.5f} [{n['frame']}]")
+            return "These are the drone's positions when the alerts were raised. The person can be a few metres away.\n" + "\n".join(rows)
+    return None
+
+
+def _answer_offline(q, tools, watches, current):
     q = q.lower()
+    bad = re.search(r"\b(\d{1,2}):(\d{2})\b", q)
+    if bad and (int(bad[1]) > 23 or int(bad[2]) > 59):
+        return dict(answer=f"{bad[0]} is not a real time. Try something like 01:07.", used=[])
+    if re.search(r"\b(tomorrow|next (week|night|month)|in the future|predict|will (someone|somebody|anyone|there|they|he|it))\b", q):
+        return dict(answer="I cannot predict the future. I can tell you what I saw, and which places were watched least.", used=[])
     zone, (t0, t1), watch, thing, used = _zone(q), _times(q), _watch(q, watches, current), _thing(q), []
 
     def use(name, **args):
@@ -207,6 +249,13 @@ def ask_offline(q, tools, watches, current):
         if re.search(r"\bhow do|\brules?\b|\bdecide", q):
             return dict(answer=f"I decide with fixed rules and scores, not guesses.\n- **Where to look**: {a['how_it_chooses']}\n- **Before an alert**: {a['second_look']}\n- **Safety**: {a['safety']}\n- **People**: {a['people']}", used=used)
         return dict(answer=f"I am {a['name']}. {a['job']} You can ask me for:\n" + "\n".join(f"- {x}" for x in a["can_answer"]), used=used)
+    if re.search(r"\b(koi|kaun|kon|kisi)\b.*\b(aaya|aya|aaye|tha|the)\b", q):       # Hinglish: "raat ko koi aaya tha?"
+        thing = "person"
+        q += " how many"
+    clocks = re.findall(r"\b\d{1,2}:\d{2}\b", q)
+    drone = _drone_question(q, use, watch or current, clocks[0] if clocks else None)
+    if drone:
+        return dict(answer=drone, used=used)
     whole = _overview_question(q, use, watch or current, _watches(q, watches))
     if whole:
         return dict(answer=whole, used=used)
@@ -322,10 +371,16 @@ def summary_facts(r):
     """One true sentence built from the data. The LLM may only rephrase it."""
     n = len(r["incidents"])
     looks = sum(1 for s in r["steps"] if s["id"])
+    if not looks:
+        return f"{r['night']}: NOT MONITORED. The wind was too strong to fly all watch, so nothing can be said about what happened."
     worst = max(r["coverage"].items(), key=lambda kv: kv[1]["longest_min"])
     order = {"critical": 0, "high": 1, "medium": 2}
     top = sorted(r["incidents"], key=lambda i: (order[i["severity"]], i["first"]))[:3]
-    what = f"{n} incident{'s' if n != 1 else ''} ({'; '.join(i['title'] for i in top)})" if n else "no incidents"
+    more = f"; and {n - 3} more" if n > 3 else ""
+    what = f"{n} incident{'s' if n != 1 else ''} ({'; '.join(i['title'] for i in top)}{more})" if n else "no incidents"
     asked = sum(q["status"] == "unresolved" for q in r["questions"])
+    if r["grounded_min"] * 60 > (r["end"] - r["start"]) / 2:
+        return f"{r['night']}: MOSTLY NOT MONITORED. The wind kept the drone in its dock for {r['grounded_min']} min. In the {looks} looks it managed there were {what}."
+    blown = f" The drone was grounded by wind for {r['grounded_min']} min, so this is not a full picture." if r["grounded_min"] else ""
     return (f"{r['night']}: {what} in {looks} looks, {asked} unclear sighting{'s' if asked != 1 else ''} left for a person, "
-            f"and the longest time a place went unseen was {worst[1]['longest_min']} min at {LABELS[worst[0]].lower()}.")
+            f"and the longest time a place went unseen was {worst[1]['longest_min']} min at {LABELS[worst[0]].lower()}." + blown)

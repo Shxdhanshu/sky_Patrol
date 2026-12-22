@@ -48,5 +48,6 @@ def clock(t):
 
 
 def is_night(t):
+    """18:00 to 06:00, about when it is dark in Rourkela in December."""
     h = int(t) % 86400 / 3600
-    return h >= 21 or h < 5.5
+    return h >= 18 or h < 6

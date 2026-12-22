@@ -27,12 +27,12 @@ class Jobs:
             return offline
         try:
             raw = self.client.ask([{"role": "system", "content": prompts.READ_FRAME}, {"role": "user", "content": f"Frame text: {text}"}],
-                                  "read a frame", as_json=True)["content"]
+                                  "read a frame", as_json=True, deadline=time.time() + 9)["content"]
         except LLMUnavailable:
             return offline
         got = guard.frame_reading(raw or "", text, offline)
         if got is None:
-            self._reject("read a frame", raw)
+            self._reject("read a frame", "did not match the frame text")
             return offline
         self.cache.put("read", text, got.model_dump(exclude={"source"}))
         return got
@@ -50,7 +50,7 @@ class Jobs:
         return (got.get("content") or "").strip()[:300]
 
     # 3. answer a question -------------------------------------------------------------------
-    def answer(self, question, tools, schema, watches, current, history=(), max_rounds=6, seconds=40):
+    def answer(self, question, tools, schema, watches, current, history=(), max_rounds=6, seconds=26):
         """The agent loop: the model picks lookups, reads the results, looks further if needed, then answers.
 
         One provider handles a question from start to end, because each has its own extra fields in tool calls.
@@ -95,7 +95,7 @@ class Jobs:
             problem = guard.answer_problem(text, [question] + [[u["args"], u["result"]] for u in used]) if used else "answered without looking anything up"
             if not problem:
                 return dict(answer=text, used=used)
-            self._reject("answer a question", f"{text[:160]} ({problem})")
+            self._reject("answer a question", problem)
             if corrected or last:
                 return None
             corrected = True        # one chance to fix it, with the exact reason
@@ -115,10 +115,11 @@ class Jobs:
             return None
         problem = guard.summary_problem(got, facts)
         if problem:
-            self._reject("polish the summary", f"{got[:160]} ({problem})")
+            self._reject("polish the summary", problem)
             return None
         self.cache.put("summary", facts, got)
         return got
 
     def _reject(self, job, what):
+        """Only the reason is kept. This list is public, so it must not show what other visitors asked."""
         self.rejected = (self.rejected + [dict(job=job, what=str(what)[:300])])[-20:]

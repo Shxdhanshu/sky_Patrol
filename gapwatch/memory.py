@@ -8,7 +8,7 @@ SAME_VISIT_MIN = 12     # a poor view of a known thing counts as "still there" f
 LOOK_LASTS_S = 120      # one look covers a zone for two minutes
 QUESTION_MAX_MIN = 25   # stop chasing an old question and hand it to a person
 MAX_TRIES = 3
-URGENT = ("cutting", "climbing", "forcing", "lying")
+URGENT = ("cutting", "climbing", "forcing", "lying", "fighting")
 
 
 @dataclass
@@ -91,10 +91,10 @@ class Memory:
         here = [e for e in self.entities if e.zone == zone and e.gone is None]
         used, result, poor = set(), [], []
         for r in readings:
-            serious = r.kind == "fire" or r.activity in URGENT
+            serious = r.kind in ("fire", "hazard") or r.activity in URGENT
             if confirm and serious and not can_check_now:
                 come_back.append(r)
-            elif confirm and r.role != "guard" and r.kind != "object" or r.vague and not serious:
+            elif confirm and (r.role != "guard" or serious) and r.kind != "object" or r.vague and not serious:
                 poor.append(r)
                 continue
             e, link = self._match(r, t, zone, used)
@@ -116,7 +116,7 @@ class Memory:
         for r in poor:      # a poor view of something already identified here is not a new mystery
             e = next((e for e in here if e.id not in used and t - e.last <= SAME_VISIT_MIN * 60 and
                       (r.kind in ("unclear", e.kind) or r.label == "shadow")), None)
-            looks_worse = (r.kind == "fire" or r.activity in URGENT) and e and e.activity != r.activity and e.kind != "fire"
+            looks_worse = (r.kind in ("fire", "hazard") or r.activity in URGENT) and e and e.activity != r.activity and e.kind != "fire"
             if e and view != "low" and not looks_worse:
                 e.last, e.empty_looks = max(e.last, t), 0
                 e.arrivals[-1][2] = e.last
@@ -164,7 +164,7 @@ class Memory:
     def _merge(self, e, r, frame_id, t, link):
         for f in ("colour", "make", "clothing", "role"):
             setattr(e, f, getattr(e, f) or getattr(r, f))
-        serious = ("cutting", "climbing", "forcing", "lying", "loitering")
+        serious = ("cutting", "climbing", "forcing", "fighting", "lying", "loitering")
         if r.activity and (e.activity not in serious or r.activity in serious):
             e.activity = r.activity
         e.tools = sorted({*e.tools, *r.tools})
@@ -187,7 +187,7 @@ class Memory:
 
     def _ask(self, frame_id, t, zone, r):
         asks = "who" if r.kind == "person" else "what"
-        urgent = r.kind == "fire" or r.activity in URGENT
+        urgent = r.kind in ("fire", "hazard") or r.activity in URGENT
         q = self.open_question(zone)
         if q:
             q.urgent |= urgent
@@ -202,7 +202,7 @@ class Memory:
         if t > q.opened:
             q.tried.append(view)
         clear = [e for e, r, _ in result if r is not None]
-        if clear:
+        if clear and not poor:      # seeing the bag clearly does not answer who is throwing it
             self._close(q, t, "answered", "; ".join(e.name for e in clear))
         elif not readings:
             q.empty_looks += 1

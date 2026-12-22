@@ -9,7 +9,8 @@ POLICIES = {    # name -> which half of the idea is switched on
     "Fixed loop": dict(second_look=False, gap_aware=False),
     "+ second look": dict(second_look=True, gap_aware=False),
     "+ blind-spot handling": dict(second_look=False, gap_aware=True),
-    "Both (Gapwatch)": dict(second_look=True, gap_aware=True),
+    "Both (SkyPatrol)": dict(second_look=True, gap_aware=True),
+    "With fence sensors": dict(second_look=True, gap_aware=True, sensors=True),
 }
 
 

@@ -139,6 +139,7 @@ class Client:
             self.day, self.today = today, 0
         if self.today >= self.daily_cap:
             raise LLMUnavailable("today's call limit is used up")
+        backup = only is not None and len(self.ready(picture)) > 1       # do not wait on a busy provider if another can take over
         problem = "all providers are resting after errors"
         for name in providers:
             if self.resting.get(name, 0) > time.time():
@@ -161,7 +162,7 @@ class Client:
                         p["url"] + "/chat/completions",
                         json=body,
                         headers={"Authorization": f"Bearer {api_key}"},
-                        timeout=min(left, float(self.env.get("LLM_TIMEOUT_S") or 15)),
+                        timeout=min(left, float(self.env.get("LLM_TIMEOUT_S") or 10)),
                     )
                     if r.status_code == 200:
                         data = r.json()
@@ -174,13 +175,16 @@ class Client:
                     # Groq answers 400 when the model writes a broken tool call; asking again usually works
                     bad_call = r.status_code == 400 and "tool" in problem.lower()
                     again = r.status_code in TRY_AGAIN or bad_call
+                    if r.status_code == 400 and not bad_call:      # our request was bad (a broken photo, say); the provider is fine
+                        self._note(name, job, began, (0, 0), p["price"], problem)
+                        raise LLMUnavailable(problem)
                 except (httpx.HTTPError, json.JSONDecodeError, KeyError, IndexError, TypeError) as e:
-                    problem, again = f"{name}: {type(e).__name__}", True
+                    problem, again, bad_call = f"{name}: {type(e).__name__}", True, False
                 self._note(name, job, began, (0, 0), p["price"], problem)
-                if not again:
+                if not again or (backup and not bad_call):
                     break
                 time.sleep(self.pause * (attempt + 1))
-            self.resting[name] = time.time() + 60
+            self.resting[name] = time.time() + (60 if "429" in problem or "401" in problem or "403" in problem else 15)
         raise LLMUnavailable(problem)
 
     def check(self):

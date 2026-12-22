@@ -14,8 +14,9 @@ LOOP = ["main_gate", "parking", "loading_bay", "east_fence", "north_fence", "che
 class Analyst:
     """Understands frames. It has no idea whether they come from the simulator, a test, or a visitor typing."""
 
-    def __init__(self, read=read_offline, history=(), prefix=""):
+    def __init__(self, read=read_offline, history=(), prefix="", expected=()):
         self.read, self.memory, self.rules = read, Memory(history, prefix), RuleBook(prefix=prefix)
+        self.expected = expected        # vehicles on tonight's visitor list
 
     def observe(self, frame_id, t, text, telemetry, view="patrol", confirm=False, can_check_now=True):
         """confirm: a closer look is possible, so do not alert from a high night view, check first."""
@@ -27,7 +28,12 @@ class Analyst:
             return frame
         got = self.read(text)
         frame["source"] = got.source
+        for r in got.readings:
+            if r.kind == "vehicle" and any(r.colour == x["colour"] and r.make == x["make"] and zone == x["zone"] and x["t0"] <= t <= x["t1"] for x in self.expected):
+                r.role = "courier"
+                frame["log"].append(f"{r.describe()[:1].upper() + r.describe()[1:]} is on tonight's visitor list")
         frame["readings"] = [dict(r.model_dump(exclude_defaults=True), says=r.describe()) for r in got.readings]
+        frame["weak"] = confirm and view == "patrol" and is_night(t)       # too far away to be sure, so only a first impression
         before = {q.id: q.status for q in self.memory.questions}
         weak_view = confirm and view == "patrol" and is_night(t)
         found = self.memory.observe(frame_id, t, zone, view, got.readings, weak_view, can_check_now)
@@ -51,14 +57,14 @@ class Analyst:
         return frame
 
 
-def run(watch, second_look=True, gap_aware=True, seed=1, inputs=(), decisions=None, history=(), read=read_offline):
+def run(watch, second_look=True, gap_aware=True, seed=1, inputs=(), decisions=None, history=(), read=read_offline, sensors=False):
     """Fly one watch. Same arguments always give the same result, so a visitor's session can be replayed exactly."""
     w = WATCHES[watch] if isinstance(watch, str) else watch
     inputs = sorted(inputs, key=lambda i: i["at"])
     code = f"{w['id'][0].upper()}{w['id'].split('-')[-1]}-"       # night-16 -> N16-, so frame ids are unique: N16-212
-    world, agent = World(w, seed, inputs), Analyst(read, history, code)
+    world, agent = World(w, seed, inputs), Analyst(read, history, code, w.get("expected", ()))
     memory, start, end = agent.memory, w["t0"], w["t1"]
-    todo, t, battery, at, loop_i, steps = list(inputs), start, 100.0, "dock", 0, []
+    todo, t, battery, at, loop_i, steps = sorted([*inputs, *(world.sensor_trips() if sensors else [])], key=lambda i: i["at"]), start, 100.0, "dock", 0, []
 
     def dock(why):
         nonlocal t, battery, at
@@ -70,7 +76,7 @@ def run(watch, second_look=True, gap_aware=True, seed=1, inputs=(), decisions=No
         full = t + max(0, target - battery) / planner.CHARGE_PER_MIN * 60
         wait = full if world.wind(t) <= planner.MAX_WIND else max(full, t + 900)
         steps.append(dict(id=None, t=t, clock=clock(t), zone="dock", view="dock", text=why, telemetry=world.telemetry("dock", 0, battery, t),
-                          readings=[], source="", log=[why], alerts=[], until=min(wait, end)))
+                          readings=[], source="", log=[why], alerts=[], until=min(wait, end), grounded="wind" in why.lower()))
         # an alarm or a command can cut charging short
         if todo and todo[0]["at"] < wait:
             wait = max(t, todo[0]["at"])
@@ -98,6 +104,8 @@ def run(watch, second_look=True, gap_aware=True, seed=1, inputs=(), decisions=No
                 continue
             view = order.get("view", "patrol") if order["type"] == "command" else "patrol"
             stop = planner.blocked(at, order["zone"], view, battery, wind)
+            if stop and order["type"] == "sensor" and order.get("tries", 0) == 0 and steps:
+                steps[-1]["log"].append(f"Fence sensor went off at {LABELS[order['zone']].lower()}, but the drone cannot fly there yet: {stop}")
             if stop:
                 steps.append(dict(id=None, t=t, clock=clock(t), zone=at, view="refused", telemetry=world.telemetry(at, 60 if at != "dock" else 0, battery, t),
                                   text=f"Not safe now: {stop}", readings=[], source="", log=[f"Cannot go to {LABELS[order['zone']].lower()} now: {stop}"], alerts=[]))
@@ -107,7 +115,7 @@ def run(watch, second_look=True, gap_aware=True, seed=1, inputs=(), decisions=No
                     dock("Going home to charge, will go there afterwards")
                 continue
             pick = dict(zone=order["zone"], view=view, secs=planner.seconds_for(at, order["zone"], view))
-            why = "You sent the drone here" if order["type"] == "command" else f"Alarm at {LABELS[order['zone']].lower()}: fly there now"
+            why = "You sent the drone here" if order["type"] == "command" else f"Fence sensor at {LABELS[order['zone']].lower()}: fly there now" if order["type"] == "sensor" else f"Alarm at {LABELS[order['zone']].lower()}: fly there now"
         elif not ranked:
             dock("Wind too strong to fly, waiting in the dock" if wind > planner.MAX_WIND else "Battery low, going home to charge")
             continue
@@ -130,12 +138,14 @@ def run(watch, second_look=True, gap_aware=True, seed=1, inputs=(), decisions=No
         if t >= end:
             break
         battery -= planner.drain(pick["secs"], wind)
-        at = pick["zone"]
+        moved, at = at != pick["zone"], pick["zone"]
+        if pick["view"] == "low" and world.wind(t) > planner.MAX_WIND_LOW:     # the wind picked up on the way
+            pick, why = dict(pick, view="thermal"), why + ". A gust came up, so it stayed high"
         if order and order["type"] == "sighting":
             for a in world.actors:      # the visitor's sighting starts when the drone gets there
                 if a.get("typed") == order["text"] and a.get("first"):
                     a["t1"] = t + 1500
-        tele = world.telemetry(at, planner.VIEWS[pick["view"]]["alt"], battery, t)
+        tele = world.telemetry(at, planner.VIEWS[pick["view"]]["alt"], battery, t, planner.SPEED if moved else 0.0)
         frame = agent.observe(f"{code}{len(steps) + 1}", t, world.look(at, pick["view"], t), tele, pick["view"],
                               confirm=second_look, can_check_now=not planner.blocked(at, at, "low", battery, wind))
         frame.update(why=why, options=ranked[:4], live=bool(order))
@@ -157,7 +167,8 @@ def report(w, agent, steps, decisions, start, end, seed):
         gaps = m.gaps(z, start, end)
         coverage[z] = dict(looks=[x[0] for x in m.looks[z]], unwatched_min=round(sum(b - a for a, b in gaps) / 60),
                            longest_min=round(max((b - a for a, b in gaps), default=0) / 60))
-    return dict(watch=w["id"], wind=w["wind"], title=w["title"], night=night_name(w), date=w["date"], start=start, end=end, seed=seed, story=w["story"],
+    grounded = round(sum(s["until"] - s["t"] for s in steps if s.get("grounded")) / 60)
+    return dict(grounded_min=grounded, watch=w["id"], wind=w["wind"], title=w["title"], night=night_name(w), date=w["date"], start=start, end=end, seed=seed, story=w["story"],
                 steps=steps, alerts=r.alerts, incidents=r.incidents, actions=r.actions,
                 questions=[asdict(q) | dict(clock=clock(q.opened)) for q in m.questions],
                 entities=[asdict(e) | dict(stayed=round(e.stayed_min()), first_clock=clock(e.first), last_clock=clock(e.last)) for e in m.entities],

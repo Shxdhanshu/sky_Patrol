@@ -3,9 +3,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Kind = Literal["person", "vehicle", "animal", "fire", "gate", "object", "unclear"]
+Kind = Literal["person", "vehicle", "animal", "fire", "hazard", "gate", "object", "unclear"]
 Activity = Literal["standing", "loitering", "walking", "running", "crouching", "lying", "cutting",
-                   "climbing", "forcing", "working", "driving", "parked", "open"]
+                   "climbing", "forcing", "fighting", "working", "driving", "parked", "open"]
 Role = Literal["guard", "staff", "courier"]
 
 

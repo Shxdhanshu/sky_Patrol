@@ -6,6 +6,8 @@ end = "05:00"
 wind = 9
 wording = "heldout"
 story = "New events, described in words the reader was never tuned on."
+# the visitor list the site gives the agent. This is not the answer key: the agent may read it
+expected = [ { colour = "white", make = "Tata", zone = "loading_bay", from = "21:30", to = "22:30" } ]
 actor = [
   { id = "delivery", truth = "delivery",   zone = "loading_bay", from = "21:40", to = "22:20", expect = "quiet" },
   { id = "dog",      truth = "dog",        zone = "garage",      from = "22:50", to = "23:15", expect = "quiet" },
@@ -14,5 +16,5 @@ actor = [
   { id = "guard",    truth = "guard",      zone = "main_gate",   from = "01:15", to = "01:35", expect = "quiet" },
   { id = "fire",     truth = "fire",       zone = "chemical_store", from = "02:10", to = "02:50", expect = "alert", rules = ["fire"] },
   { id = "steam",    truth = "steam",      zone = "loading_bay", from = "03:00", to = "03:40", expect = "quiet" },
-  { id = "locks",    truth = "lockpicker", zone = "garage",      from = "03:50", to = "04:15", expect = "alert", rules = ["breach"] },
+  { id = "locks",    truth = "lockpicker", zone = "garage",      from = "03:50", to = "04:15", expect = "alert", rules = ["breach", "tools"] },
 ]

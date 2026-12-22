@@ -9,9 +9,44 @@ says = "Someone is getting through the perimeter"
 advice = "Treat it as a break-in: sound the siren and send guards now, never one alone. Call the police if the person is still there."
 severity = "critical"
 urgent = true
-when = { kind = "person", activity = ["cutting", "climbing", "forcing"], not_role = ["guard", "staff"] }
+# no exception for uniforms: a guard cutting the fence is an insider or a thief in a stolen uniform
+when = { kind = "person", activity = ["cutting", "climbing", "forcing"] }
 automatic = ["track", "record"]
 approval = ["sound_siren", "send_guard"]
+[[rule]]
+id = "weapon"
+says = "Person with a weapon"
+advice = "Do not send anyone near. Call the police, warn people on site, and keep the drone watching from a distance."
+severity = "critical"
+urgent = true
+when = { kind = "person", weapon = true, not_role = ["guard"] }
+automatic = ["track", "record"]
+approval = ["call_police"]
+[[rule]]
+id = "hazard"
+says = "Explosion, gas leak or flooding"
+advice = "Keep everyone away and call the emergency services now. Keep the drone overhead at a safe distance."
+severity = "critical"
+urgent = true
+when = { kind = "hazard", not_label = ["unknown drone"] }
+automatic = ["track", "record"]
+approval = ["call_emergency"]
+[[rule]]
+id = "unknown_drone"
+says = "Unknown drone over the site"
+advice = "Keep our drone clear of it, note where it came from and went, and report it."
+severity = "high"
+when = { kind = "hazard", label = ["unknown drone"] }
+automatic = ["record"]
+approval = ["send_guard"]
+[[rule]]
+id = "fight"
+says = "People fighting"
+advice = "Send guards together, never one alone, and call the police if anyone is hurt."
+severity = "high"
+when = { kind = "person", activity = ["fighting"] }
+automatic = ["track", "record"]
+approval = ["send_guard", "call_police"]
 [[rule]]
 id = "tools"
 says = "Person carrying break-in tools at night"

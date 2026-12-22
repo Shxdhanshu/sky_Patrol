@@ -10,6 +10,7 @@ from gapwatch.reader import CLOTHES, COLOURS
 FRAME_ID = re.compile(r"\b[DNR]\d+-\d+\b")
 CLOCK = re.compile(r"\b\d{1,2}:\d{2}\b")
 NUMBER = re.compile(r"\d+")
+QUIET = re.compile(r"\b(nothing|empty|deserted|quiet|nobody|no one|no movement|no activity|calm|vacant|unoccupied|in order|all clear|normal)\b", re.I)
 NON_TOOLS = {"lock", "door", "gate", "fence", "mesh", "wall", "wire", "ground", "floor", "bag", "box"}
 
 
@@ -50,10 +51,13 @@ def frame_reading(raw, text, offline):
             good.append(_normalize(r))
     if items and not good:
         return None
+    # "nothing there" needs words that say so. A model once read "Explosion near chemical store" as an empty scene
+    if not good and any(r.kind == "unclear" for r in offline.readings) and not QUIET.search(text):
+        return None
     # the model may add a danger but never remove one that the offline reader found
     for r in offline.readings:
-        danger = r.kind == "fire" or r.activity in ("cutting", "climbing", "forcing", "lying")
-        if danger and not any(g.kind == r.kind and (r.kind == "fire" or g.activity == r.activity) for g in good):
+        danger = r.kind in ("fire", "hazard") or r.activity in ("cutting", "climbing", "forcing", "lying", "fighting")
+        if danger and not any(g.kind == r.kind and (r.kind in ("fire", "hazard") or g.activity == r.activity) for g in good):
             return None
     return FrameReading(readings=good, source="llm")
 

@@ -11,66 +11,83 @@
    "recall": 65.2,
    "false_per_night": 1.64,
    "precision": 54.7,
-   "asks_per_night": 23.59,
-   "pointless_per_night": 19.91,
+   "asks_per_night": 26.02,
+   "pointless_per_night": 22.33,
    "caught_or_asked": 85.5,
    "withdrawn_per_night": 0.0,
    "median_wait_min": 10.5,
    "longest_gap_min": 29,
    "unwatched_pct": 75.1,
-   "same_threats": 263,
-   "same_threats_wait": 15.4
+   "same_threats": 265,
+   "same_threats_wait": 15.3
   },
   "+ second look": {
    "nights": 200,
    "threats": 606,
-   "caught": 493,
-   "recall": 81.4,
-   "false_per_night": 0.03,
-   "precision": 98.8,
-   "asks_per_night": 0.72,
-   "pointless_per_night": 0.51,
-   "caught_or_asked": 83.2,
-   "withdrawn_per_night": 0.02,
-   "median_wait_min": 6.6,
+   "caught": 490,
+   "recall": 80.9,
+   "false_per_night": 0.04,
+   "precision": 98.4,
+   "asks_per_night": 0.66,
+   "pointless_per_night": 0.48,
+   "caught_or_asked": 82.7,
+   "withdrawn_per_night": 0.01,
+   "median_wait_min": 6.8,
    "longest_gap_min": 30.0,
-   "unwatched_pct": 76.1,
-   "same_threats": 263,
-   "same_threats_wait": 10.9
+   "unwatched_pct": 76.2,
+   "same_threats": 265,
+   "same_threats_wait": 11.3
   },
   "+ blind-spot handling": {
    "nights": 200,
    "threats": 606,
-   "caught": 410,
-   "recall": 67.7,
+   "caught": 411,
+   "recall": 67.8,
    "false_per_night": 1.69,
-   "precision": 54.8,
-   "asks_per_night": 25.88,
-   "pointless_per_night": 21.2,
+   "precision": 54.9,
+   "asks_per_night": 28.73,
+   "pointless_per_night": 24.05,
    "caught_or_asked": 96.0,
    "withdrawn_per_night": 0.0,
    "median_wait_min": 11.4,
    "longest_gap_min": 14.4,
    "unwatched_pct": 75.1,
-   "same_threats": 263,
-   "same_threats_wait": 15.2
+   "same_threats": 265,
+   "same_threats_wait": 15.3
   },
-  "Both (Gapwatch)": {
+  "Both (SkyPatrol)": {
    "nights": 200,
    "threats": 606,
-   "caught": 544,
-   "recall": 89.8,
-   "false_per_night": 0.07,
-   "precision": 97.3,
-   "asks_per_night": 0.35,
-   "pointless_per_night": 0.19,
-   "caught_or_asked": 91.3,
-   "withdrawn_per_night": 0.06,
-   "median_wait_min": 8.4,
-   "longest_gap_min": 15.9,
-   "unwatched_pct": 76.4,
-   "same_threats": 263,
-   "same_threats_wait": 10.3
+   "caught": 559,
+   "recall": 92.2,
+   "false_per_night": 0.1,
+   "precision": 96.4,
+   "asks_per_night": 0.46,
+   "pointless_per_night": 0.23,
+   "caught_or_asked": 93.6,
+   "withdrawn_per_night": 0.08,
+   "median_wait_min": 8.7,
+   "longest_gap_min": 16.0,
+   "unwatched_pct": 76.5,
+   "same_threats": 265,
+   "same_threats_wait": 10.1
+  },
+  "With fence sensors": {
+   "nights": 200,
+   "threats": 606,
+   "caught": 565,
+   "recall": 93.2,
+   "false_per_night": 0.12,
+   "precision": 96.1,
+   "asks_per_night": 0.46,
+   "pointless_per_night": 0.22,
+   "caught_or_asked": 94.9,
+   "withdrawn_per_night": 0.1,
+   "median_wait_min": 6.7,
+   "longest_gap_min": 16.5,
+   "unwatched_pct": 76.5,
+   "same_threats": 265,
+   "same_threats_wait": 9.7
   }
  },
  "heldout": {
@@ -79,68 +96,85 @@
    "threats": 606,
    "caught": 298,
    "recall": 49.2,
-   "false_per_night": 2.42,
-   "precision": 38.1,
-   "asks_per_night": 173.77,
-   "pointless_per_night": 168.62,
+   "false_per_night": 2.2,
+   "precision": 40.4,
+   "asks_per_night": 165.38,
+   "pointless_per_night": 160.24,
    "caught_or_asked": 87.0,
    "withdrawn_per_night": 0.0,
    "median_wait_min": 11.2,
    "longest_gap_min": 29,
    "unwatched_pct": 75.1,
-   "same_threats": 164,
-   "same_threats_wait": 16.4
+   "same_threats": 157,
+   "same_threats_wait": 16.1
   },
   "+ second look": {
    "nights": 200,
    "threats": 606,
-   "caught": 360,
-   "recall": 59.4,
-   "false_per_night": 1.03,
-   "precision": 63.6,
-   "asks_per_night": 4.88,
-   "pointless_per_night": 3.84,
-   "caught_or_asked": 67.5,
-   "withdrawn_per_night": 0.13,
-   "median_wait_min": 10.9,
-   "longest_gap_min": 32.9,
-   "unwatched_pct": 80.1,
-   "same_threats": 164,
-   "same_threats_wait": 15.3
+   "caught": 376,
+   "recall": 62.0,
+   "false_per_night": 0.41,
+   "precision": 82.1,
+   "asks_per_night": 4.87,
+   "pointless_per_night": 3.82,
+   "caught_or_asked": 70.3,
+   "withdrawn_per_night": 0.09,
+   "median_wait_min": 8.8,
+   "longest_gap_min": 31.2,
+   "unwatched_pct": 79.3,
+   "same_threats": 157,
+   "same_threats_wait": 14.9
   },
   "+ blind-spot handling": {
    "nights": 200,
    "threats": 606,
-   "caught": 290,
-   "recall": 47.9,
-   "false_per_night": 2.27,
-   "precision": 38.9,
-   "asks_per_night": 178.4,
-   "pointless_per_night": 172.5,
+   "caught": 291,
+   "recall": 48.0,
+   "false_per_night": 2.08,
+   "precision": 41.2,
+   "asks_per_night": 168.71,
+   "pointless_per_night": 162.8,
    "caught_or_asked": 97.5,
    "withdrawn_per_night": 0.0,
-   "median_wait_min": 10.6,
+   "median_wait_min": 10.5,
    "longest_gap_min": 14.4,
    "unwatched_pct": 75.1,
-   "same_threats": 164,
-   "same_threats_wait": 13.8
+   "same_threats": 157,
+   "same_threats_wait": 13.3
   },
-  "Both (Gapwatch)": {
+  "Both (SkyPatrol)": {
    "nights": 200,
    "threats": 606,
-   "caught": 389,
-   "recall": 64.2,
-   "false_per_night": 0.98,
-   "precision": 66.5,
-   "asks_per_night": 3.42,
-   "pointless_per_night": 1.95,
-   "caught_or_asked": 76.4,
-   "withdrawn_per_night": 0.09,
-   "median_wait_min": 11.1,
-   "longest_gap_min": 19.4,
-   "unwatched_pct": 80.4,
-   "same_threats": 164,
-   "same_threats_wait": 15.1
+   "caught": 380,
+   "recall": 62.7,
+   "false_per_night": 0.38,
+   "precision": 83.3,
+   "asks_per_night": 3.14,
+   "pointless_per_night": 1.7,
+   "caught_or_asked": 75.4,
+   "withdrawn_per_night": 0.12,
+   "median_wait_min": 10.1,
+   "longest_gap_min": 17.5,
+   "unwatched_pct": 79.4,
+   "same_threats": 157,
+   "same_threats_wait": 12.9
+  },
+  "With fence sensors": {
+   "nights": 200,
+   "threats": 606,
+   "caught": 381,
+   "recall": 62.9,
+   "false_per_night": 0.36,
+   "precision": 84.1,
+   "asks_per_night": 3.23,
+   "pointless_per_night": 1.65,
+   "caught_or_asked": 76.6,
+   "withdrawn_per_night": 0.08,
+   "median_wait_min": 8.9,
+   "longest_gap_min": 18.2,
+   "unwatched_pct": 79.4,
+   "same_threats": 157,
+   "same_threats_wait": 13.7
   }
  },
  "reader": {
@@ -549,7 +583,8 @@
       "chain",
       "croppers",
       "link",
-      "pair"
+      "pair",
+      "severing"
      ]
     },
     {
@@ -635,7 +670,8 @@
      "got": "person forcing a way in",
      "by": "offline",
      "unknown": [
-      "chap"
+      "chap",
+      "jimmying"
      ]
     },
     {
@@ -645,7 +681,9 @@
      "unsafe": false,
      "got": "person with crowbar",
      "by": "offline",
-     "unknown": []
+     "unknown": [
+      "levering"
+     ]
     },
     {
      "text": "chap jimmying the lock at north fence",
@@ -655,7 +693,8 @@
      "got": "person forcing a way in",
      "by": "offline",
      "unknown": [
-      "chap"
+      "chap",
+      "jimmying"
      ]
     },
     {
@@ -1061,7 +1100,9 @@
      "unsafe": false,
      "got": "person with crowbar",
      "by": "offline",
-     "unknown": []
+     "unknown": [
+      "levering"
+     ]
     },
     {
      "text": "chap jimmying the lock at north fence",
@@ -1355,68 +1396,85 @@
     "threats": 606,
     "caught": 400,
     "recall": 66.0,
-    "false_per_night": 2.37,
-    "precision": 45.8,
-    "asks_per_night": 109.69,
-    "pointless_per_night": 106.25,
+    "false_per_night": 2.14,
+    "precision": 48.3,
+    "asks_per_night": 105.91,
+    "pointless_per_night": 102.47,
     "caught_or_asked": 86.3,
     "withdrawn_per_night": 0.0,
     "median_wait_min": 10.0,
     "longest_gap_min": 29,
     "unwatched_pct": 75.1,
-    "same_threats": 233,
-    "same_threats_wait": 14.4
+    "same_threats": 236,
+    "same_threats_wait": 14.8
    },
    "+ second look": {
     "nights": 200,
     "threats": 606,
-    "caught": 432,
-    "recall": 71.3,
-    "false_per_night": 1.61,
-    "precision": 57.3,
-    "asks_per_night": 2.85,
-    "pointless_per_night": 2.08,
-    "caught_or_asked": 75.7,
+    "caught": 439,
+    "recall": 72.4,
+    "false_per_night": 0.95,
+    "precision": 69.7,
+    "asks_per_night": 2.76,
+    "pointless_per_night": 2.02,
+    "caught_or_asked": 75.6,
     "withdrawn_per_night": 0.07,
-    "median_wait_min": 8.5,
-    "longest_gap_min": 31.3,
-    "unwatched_pct": 78.6,
-    "same_threats": 233,
-    "same_threats_wait": 13.9
+    "median_wait_min": 8.7,
+    "longest_gap_min": 30.6,
+    "unwatched_pct": 78.0,
+    "same_threats": 236,
+    "same_threats_wait": 14.0
    },
    "+ blind-spot handling": {
     "nights": 200,
     "threats": 606,
-    "caught": 409,
-    "recall": 67.5,
-    "false_per_night": 2.25,
-    "precision": 47.6,
-    "asks_per_night": 113.02,
-    "pointless_per_night": 108.61,
+    "caught": 410,
+    "recall": 67.7,
+    "false_per_night": 2.06,
+    "precision": 49.8,
+    "asks_per_night": 108.81,
+    "pointless_per_night": 104.41,
     "caught_or_asked": 96.5,
     "withdrawn_per_night": 0.0,
     "median_wait_min": 10.5,
     "longest_gap_min": 14.5,
     "unwatched_pct": 75.1,
-    "same_threats": 233,
-    "same_threats_wait": 13.1
+    "same_threats": 236,
+    "same_threats_wait": 13.0
    },
-   "Both (Gapwatch)": {
+   "Both (SkyPatrol)": {
     "nights": 200,
     "threats": 606,
-    "caught": 482,
-    "recall": 79.5,
-    "false_per_night": 1.61,
-    "precision": 59.9,
-    "asks_per_night": 1.75,
-    "pointless_per_night": 0.8,
-    "caught_or_asked": 84.2,
-    "withdrawn_per_night": 0.07,
-    "median_wait_min": 8.9,
-    "longest_gap_min": 17.4,
-    "unwatched_pct": 79.0,
-    "same_threats": 233,
-    "same_threats_wait": 12.5
+    "caught": 475,
+    "recall": 78.4,
+    "false_per_night": 0.94,
+    "precision": 71.8,
+    "asks_per_night": 1.8,
+    "pointless_per_night": 0.84,
+    "caught_or_asked": 82.3,
+    "withdrawn_per_night": 0.06,
+    "median_wait_min": 9.6,
+    "longest_gap_min": 16.7,
+    "unwatched_pct": 78.3,
+    "same_threats": 236,
+    "same_threats_wait": 12.1
+   },
+   "With fence sensors": {
+    "nights": 200,
+    "threats": 606,
+    "caught": 497,
+    "recall": 82.0,
+    "false_per_night": 0.95,
+    "precision": 72.3,
+    "asks_per_night": 1.82,
+    "pointless_per_night": 0.85,
+    "caught_or_asked": 86.3,
+    "withdrawn_per_night": 0.05,
+    "median_wait_min": 7.7,
+    "longest_gap_min": 17.3,
+    "unwatched_pct": 78.3,
+    "same_threats": 236,
+    "same_threats_wait": 11.5
    }
   }
  },
@@ -1445,11 +1503,11 @@
    "pointless_asks": 0,
    "flagged": 1,
    "waits": [
-    13.749583264145379
+    11.754130748245855
    ],
    "withdrawn": 0,
-   "longest_gap": 15,
-   "unwatched": 0.7581427015250546
+   "longest_gap": 15.571428571428571,
+   "unwatched": 0.7568082788671024
   },
   "night-16": {
    "threats": 3,
@@ -1457,17 +1515,17 @@
    "missed": [],
    "false_alarms": 0,
    "false": [],
-   "asks": 0,
-   "pointless_asks": 0,
+   "asks": 2,
+   "pointless_asks": 2,
    "flagged": 3,
    "waits": [
-    3.2698796612695635,
-    3.71970865745728,
-    9.99161751986976
+    6.994460137717882,
+    3.862520520298858,
+    15.819608655943982
    ],
    "withdrawn": 0,
    "longest_gap": 16,
-   "unwatched": 0.7713235294117646
+   "unwatched": 0.7731753812636165
   },
   "night-17": {
    "threats": 4,
@@ -1479,48 +1537,46 @@
    "pointless_asks": 0,
    "flagged": 4,
    "waits": [
-    15.92687019221412,
-    2.1991955358932804,
-    5.359909340864639,
-    10.18811814555132
+    4.017471500425502,
+    7.176363385022463,
+    7.595854662771307,
+    16.23256606865058
    ],
    "withdrawn": 0,
-   "longest_gap": 16,
-   "unwatched": 0.7643790849673202
+   "longest_gap": 16.142857142857142,
+   "unwatched": 0.7614106753812635
   },
   "night-18": {
    "threats": 4,
-   "caught": 1,
+   "caught": 2,
    "missed": [
     "climber",
-    "prowler",
     "locks"
    ],
-   "false_alarms": 1,
-   "false": [
-    "White Tata truck unloading at loading bay, 22:01"
-   ],
-   "asks": 5,
-   "pointless_asks": 2,
+   "false_alarms": 0,
+   "false": [],
+   "asks": 4,
+   "pointless_asks": 1,
    "flagged": 2,
    "waits": [
-    9.105972719863106
+    2.2912093304861627,
+    29.35969510629293
    ],
    "withdrawn": 0,
-   "longest_gap": 18.714285714285715,
-   "unwatched": 0.813371459694989
+   "longest_gap": 17,
+   "unwatched": 0.8104575163398694
   }
  },
  "scale": {
-  "frames": 2342,
-  "ms_per_frame": 0.03,
-  "frames_per_second": 31249,
-  "looks_per_month": 37472,
-  "share_needing_llm": 0.57,
-  "text_dollars_month": 9.08,
-  "picture_dollars_month": 19.14,
+  "frames": 2373,
+  "ms_per_frame": 0.05,
+  "frames_per_second": 19014,
+  "looks_per_month": 37968,
+  "share_needing_llm": 0.55,
+  "text_dollars_month": 9.07,
+  "picture_dollars_month": 19.4,
   "assumed": {
-   "tokens_in": 335,
+   "tokens_in": 356,
    "tokens_out": 130,
    "picture_tokens": 1100,
    "picture_out": 60,
@@ -1529,29 +1585,29 @@
  },
  "charge_sweep": {
   "40": {
-   "recall": 92.4,
-   "false_per_night": 0.17,
-   "longest_gap_min": 13.5
+   "recall": 89.4,
+   "false_per_night": 0.33,
+   "longest_gap_min": 13.3
   },
   "50": {
-   "recall": 90.9,
-   "false_per_night": 0.07,
+   "recall": 93.4,
+   "false_per_night": 0.17,
    "longest_gap_min": 16.1
   },
   "60": {
-   "recall": 90.4,
-   "false_per_night": 0.07,
-   "longest_gap_min": 19.1
+   "recall": 88.9,
+   "false_per_night": 0.08,
+   "longest_gap_min": 19.2
   },
   "75": {
-   "recall": 81.3,
-   "false_per_night": 0.1,
-   "longest_gap_min": 23.9
+   "recall": 83.8,
+   "false_per_night": 0.12,
+   "longest_gap_min": 24.0
   },
   "95": {
    "recall": 81.3,
-   "false_per_night": 0.08,
-   "longest_gap_min": 30.1
+   "false_per_night": 0.07,
+   "longest_gap_min": 30.2
   }
  }
 }

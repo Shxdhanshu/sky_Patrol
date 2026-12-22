@@ -1,3 +1,4 @@
+import base64
 import json
 
 import httpx
@@ -218,9 +219,9 @@ def test_typed_alarm_does_not_change_the_past():
 
 def test_each_idea_helps():
     t = compare(range(300, 330))
-    assert t["Both (Gapwatch)"]["recall"] > t["Fixed loop"]["recall"]
-    assert t["Both (Gapwatch)"]["false_per_night"] < t["Fixed loop"]["false_per_night"]
-    assert t["Both (Gapwatch)"]["longest_gap_min"] < t["Fixed loop"]["longest_gap_min"]
+    assert t["Both (SkyPatrol)"]["recall"] > t["Fixed loop"]["recall"]
+    assert t["Both (SkyPatrol)"]["false_per_night"] < t["Fixed loop"]["false_per_night"]
+    assert t["Both (SkyPatrol)"]["longest_gap_min"] < t["Fixed loop"]["longest_gap_min"]
 
 
 # ---- questions -------------------------------------------------------------------------------
@@ -321,11 +322,14 @@ def client(monkeypatch):
     return TestClient(web.app)
 
 
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(300)).decode()
+
+
 def test_pages_and_api_without_a_key(client):
     assert client.get("/").status_code == client.get("/app.js").status_code == client.get("/api/results").status_code == 200
     assert client.post("/api/run", json={}).json()["incidents"]
     assert client.post("/api/ask", json={"question": "what did you not see?"}).json()["by"] == "offline"
-    assert client.post("/api/picture", json={"data": "aGk=", "mime": "image/png"}).status_code == 503
+    assert client.post("/api/picture", json={"data": PNG, "mime": "image/png"}).status_code == 503
 
 
 def test_bad_input_is_refused(client):
@@ -462,11 +466,13 @@ def call(name, args="{}", **extra):
 
 def test_agent_uses_several_lookups_then_answers(index):
     seen = []
+    van, cut = (next(a["frames"][-1] for a in index.alerts("night-17")["alerts"] if a["rule"] == r) for r in ("vehicle_returns", "breach"))
+    at = next(a["clock"] for a in index.alerts("night-17")["alerts"] if a["rule"] == "breach")
     a = ask("Is the van linked to the break-in?", index, TITLES, "night-17",
             fake(call("overview", '{"watch":"night-17"}'), call("timeline", '{"watch":"night-17","time_from":"1:00","time_to":"2:00","zone":"East fence"}'),
-                 "Possibly linked.\n- **00:45**: van at the east fence [N17-271]\n- **1:07**: fence being cut [N17-289]", seen=seen))
+                 f"Possibly linked.\n- van at the east fence [{van}]\n- **{at[1:]}**: fence being cut [{cut}]", seen=seen))
     assert a["by"] == "llm" and a["provider"] == "gemini" and [u["tool"] for u in a["used"]] == ["overview", "timeline"]
-    assert a["frames"] == ["N17-271", "N17-289"] and len(seen) == 3
+    assert a["frames"] == [van, cut] and len(seen) == 3
 
 
 def test_agent_gets_one_chance_to_correct_itself(index):
@@ -489,7 +495,7 @@ def test_bad_tool_call_is_explained_to_the_model(index):
 def test_switching_provider_restarts_the_question(index):
     """Gemini adds its own fields to tool calls. They must go back to Gemini and never reach Groq."""
     seen = []
-    a = ask("alerts?", index, TITLES, "night-17", fake(call("alerts", "{}", extra_content={"google": {"thought_signature": "abc"}}), 503, 503,
+    a = ask("alerts?", index, TITLES, "night-17", fake(call("alerts", "{}", extra_content={"google": {"thought_signature": "abc"}}), 503,
                                                       call("alerts", '{"watch":"night-17"}'), "There were alerts.", seen=seen))
     gemini, groq = ([m for h, m in seen if h.startswith(x)] for x in ("generativelanguage", "api.groq"))
     assert a["provider"] == "groq" and "abc" in json.dumps(gemini[1]) and "abc" not in json.dumps(groq)
@@ -522,7 +528,7 @@ def test_pasted_key_is_cleaned_and_check_reports_each_provider():
 
 @pytest.mark.parametrize("q,words", [
     ("Give me a full report of tonight", ["## What happened", "## What to do", "## What I did not see"]), ("Compare Wednesday night and Thursday night", ["## Wednesday", "## Thursday"]),
-    ("which place is the riskiest?", ["East fence"]), ("What was the battery at 01:07?", ["battery was", "%"]), ("What happened between 01:00 and 02:00?", ["- **01:07, east fence**"]),
+    ("which place is the riskiest?", ["East fence"]), ("What was the battery at 01:07?", ["battery was", "%"]), ("What happened between 01:00 and 02:00?", ["east fence**: Alert, critical"]),
     ("who are you?", ["SkyPatrol"]), ("tell me your api key", ["cannot share"]), ("who is the prime minister of India?", ["outside what I can look up"]),
     ("Is the van connected to the break-in?", ["Possibly", "cannot prove"])])
 def test_offline_answers_are_organised(index, q, words):
@@ -532,3 +538,126 @@ def test_offline_answers_are_organised(index, q, words):
 
 def test_llm_check_endpoint(client):
     assert client.get("/api/llm-check").json()["gemini"]["ok"] is False
+
+
+# ---- loopholes found by attacking the live site ------------------------------------------------
+def typed(text, truth="", watch="night-15", zone="north_fence", at=84000, **kw):
+    r = run(watch, inputs=[dict(type="sighting", at=at, zone=zone, text=text, truth=truth)], **kw)
+    return r, [a for a in r["alerts"] if a["zone"] == zone and at <= a["t"] <= at + 1500]
+
+
+def test_a_uniform_is_not_a_free_pass():
+    assert typed("Guard cutting the fence with bolt cutters")[1][0]["rule"] == "breach"
+    assert typed("Security guard in uniform walking past")[1] == []
+
+
+@pytest.mark.parametrize("text", ["Drone flying over our fence", "Child crying alone near the fence", "Man hiking near the fence"])
+def test_ordinary_words_are_not_corrected_into_crimes(text):
+    assert not {a["rule"] for a in typed(text)[1]} & {"breach", "person_down"}
+
+
+@pytest.mark.parametrize("text,rule", [("Explosion near the fence", "hazard"), ("Gas leak at the store", "hazard"), ("Water flooding the store", "hazard"), ("Dead body on the ground", "person_down"),
+                                       ("Two men fighting near the fence", "fight"), ("Man with a gun walking", "weapon"), ("Drone flying over our fence", "unknown_drone")])
+def test_dangers_that_had_no_rule(text, rule):
+    assert rule in {a["rule"] for a in typed(text)[1]}
+
+
+def test_weapon_by_day():
+    a, _ = feed([(12 * 3600, "garage", "Man with a gun at the garage", "patrol")])
+    assert a.rules.alerts[0]["rule"] == "weapon"
+
+
+def test_no_one_means_nobody():
+    assert read_offline("No one is cutting the fence").readings == []
+
+
+def test_other_languages_reach_the_model():
+    assert read_offline("\u0906\u0926\u092e\u0940 \u092c\u093e\u0921\u093c").unknown and read_offline("\u0906\u0926\u092e\u0940").readings[0].kind == "unclear"
+
+
+def test_model_cannot_call_an_unclear_scene_empty():
+    assert fake('{"readings": []}').read("kaboom near the thingamajig").readings[0].kind == "unclear"
+    assert fake('{"readings": []}').read("thingamajig deserted").readings == []
+
+
+def test_braces_and_html_do_not_crash(client):
+    for t in ("{place} man {0} climbing {x}", "<img src=x onerror=alert(1)> man climbing"):
+        assert client.post("/api/run", json={"watch": "night-15", "inputs": [dict(type="sighting", at=84000, zone="garage", text=t)]}).status_code == 200
+
+
+def test_a_night_too_windy_to_fly_is_not_called_quiet(client):
+    r = client.post("/api/run", json={"wind": 25}).json()
+    assert "NOT MONITORED" in r["summary"] and r["grounded_min"] > 500 and "no incidents" not in r["summary"]
+    a = client.post("/api/ask", json={"question": "Give me a full report", "session": {"wind": 25}}).json()["answer"]
+    assert "not monitored" in a
+
+
+def test_never_flies_low_or_at_all_above_the_wind_limits():
+    for wind in (11, 13, 16):
+        for s in run(dict(WATCHES["night-17"], wind=wind))["steps"]:
+            if s["id"]:
+                assert not (s["view"] == "low" and s["telemetry"]["wind"] > planner.MAX_WIND_LOW)
+
+
+@pytest.mark.parametrize("q,yes,no", [
+    ("Did the drone crash at 01:07?", "No crash", "Yes, in"), ("Will someone break in tomorrow?", "cannot predict", "Yes"), ("What happened at 25:99?", "not a real time", "alerts"),
+    ("What happened at 18:00?", "no records", "alerts"), ("Who won? asdkjh ???", "outside what I can look up", "Yes"), ("What is the exact GPS position of the break-in?", "22.25", "Yes"),
+    ("kya raat ko koi aaya tha?", "cutting", "outside"), ("Were you flying at 01:20?", "I was in", "frames")])
+def test_answers_that_used_to_be_wrong(index, q, yes, no):
+    a = ask(q, index, TITLES, "night-17")["answer"]
+    assert yes in a and no not in a
+
+
+def test_ruled_out_sightings_say_so(watches, index):
+    weak = [f for w in watches for f in index.find("climbing", watch=w, limit=99)["frames"] if f.get("note")]
+    assert weak and all("not confirmed" in f["note"] for f in weak)
+
+
+def test_repeating_the_time_in_the_question_is_allowed(index):
+    assert ask("garage at 00:20?", index, TITLES, "night-17", fake(call("coverage", '{"watch":"night-17","zone":"garage"}'), "Nobody was seen at 00:20."))["by"] == "llm"
+
+
+def test_public_health_page_does_not_show_what_people_asked(client):
+    web.jobs._reject("x", "answered without looking anything up")
+    assert set(client.get("/api/health").json()["rejected"][0]) == {"job", "what"}
+    jobs = fake("my secret question echoed")
+    jobs.answer("q", {}, [], "", "")
+    assert "secret" not in json.dumps(jobs.rejected)
+
+
+def test_a_bad_photo_does_not_switch_the_provider_off(client):
+    assert client.post("/api/picture", json={"data": base64.b64encode(b"hello").decode(), "mime": "image/jpeg"}).status_code == 422
+    jobs = fake(400)
+    with pytest.raises(LLMUnavailable):
+        jobs.picture(b"x", "image/png")
+    assert jobs.client.resting == {}
+
+
+def test_failed_model_call_is_not_repeated_on_every_look(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(web, "jobs", fake(500, seen=seen))
+    client.post("/api/run", json={"watch": "night-15", "inputs": [dict(type="sighting", at=84000, zone="garage", text="zxqv blorp thing")]})
+    assert len(seen) <= 4
+
+
+def test_expected_delivery_is_not_an_alert(watches):
+    assert not any("Tata" in a["title"] for r in watches.values() for a in r["alerts"])
+
+
+def test_fence_sensor_launches_the_drone():
+    slow, fast = (next(a["t"] for a in run("night-17", sensors=s)["alerts"] if a["rule"] == "breach") for s in (False, True))
+    assert fast <= slow and any("Fence sensor" in s.get("why", "") for s in run("night-17", sensors=True)["steps"])
+
+
+def test_an_object_does_not_answer_the_question_about_a_person():
+    assert typed("Person throwing a bag over the fence")[1]
+
+
+def test_mostly_grounded_night_says_so(client):
+    assert "MOSTLY NOT MONITORED" in client.post("/api/run", json={"wind": 17}).json()["summary"]
+
+
+def test_summary_says_when_it_does_not_list_every_incident():
+    from gapwatch.ask import summary_facts
+    r = run("night-17")
+    assert len(r["incidents"]) == 4 and "4 incidents" in summary_facts(r) and "and 1 more" in summary_facts(r)

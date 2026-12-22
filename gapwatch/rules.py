@@ -5,12 +5,12 @@ from gapwatch.site import ROOT, ZONES, clock, is_night
 
 RULES = tomllib.loads((ROOT / "data/rules.toml").read_text(encoding="utf-8"))["rule"]
 RANK = {"medium": 1, "high": 2, "critical": 3}
-NON_MUTABLE_RULES = {"breach", "tools", "fire", "person_down"}  # hard safety floor: operator verdicts cannot quiet these
+NON_MUTABLE_RULES = {"breach", "tools", "fire", "person_down", "weapon", "hazard"}  # hard safety floor: operator verdicts cannot quiet these
 JOIN_MIN, RELATED_MIN = 30, 60
 ACTION_TEXT = {
     "track": "Kept the drone checking back on it", "record": "Saved the frames as evidence",
     "sound_siren": "Sound the siren", "send_guard": "Send a guard", "speaker_warning": "Play a speaker warning",
-    "call_fire_service": "Call the fire service", "send_medic": "Send a medic",
+    "call_fire_service": "Call the fire service", "call_police": "Call the police", "call_emergency": "Call the emergency services", "send_medic": "Send a medic",
 }
 
 
@@ -20,6 +20,9 @@ def holds(when, e, reading, zone, t):
         "kind": lambda v: e.kind == v,
         "activity": lambda v: e.activity in v,
         "not_role": lambda v: e.role not in v,
+        "weapon": lambda v: bool({"gun", "knife"} & set(e.tools)) == v,
+        "label": lambda v: e.label in v,
+        "not_label": lambda v: e.label not in v,
         "has_tools": lambda v: bool(e.tools) == v,
         "night": lambda v: is_night(t) == v,
         "restricted": lambda v: bool(ZONES[zone].get("restricted")) == v,

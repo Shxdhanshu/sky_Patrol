@@ -23,6 +23,9 @@ def load_watch(path):
     for a in w["actor"]:
         a["t0"] = parse_clock(a["from"], w["t0"])
         a["t1"] = parse_clock(a["to"], a["t0"])
+    for e in w.setdefault("expected", []):
+        e["t0"] = parse_clock(e["from"], w["t0"])
+        e["t1"] = parse_clock(e["to"], e["t0"])
     return w
 
 
@@ -44,6 +47,16 @@ class World:
     def wind(self, t):
         rng = random.Random(f"{self.seed}:wind:{int(t) // 900}")
         return round(max(0.0, self.w["wind"] + rng.uniform(-2, 3)), 1)
+
+    def sensor_trips(self):
+        """Vibration sensors on the two fences. They notice most cutting and climbing, and sometimes a dog or a tarp (hand-set chances)."""
+        chance = {"cutter": 0.9, "climber": 0.9, "dog": 0.3, "tarp": 0.3}
+        out = []
+        for a in self.actors:
+            rng = random.Random(f"{self.seed}:sensor:{a['id']}")
+            if a["zone"] in ("north_fence", "east_fence") and rng.random() < chance.get(a["truth"], 0):
+                out.append(dict(type="sensor", zone=a["zone"], at=a["t0"] + rng.uniform(10, 60)))
+        return out
 
     def look(self, zone, view, t):
         """Text for one frame. Deterministic for a given seed, zone, view and time."""
@@ -74,7 +87,7 @@ class World:
         if not parts:
             odd = kind == "night" and rng.random() < SHADOWS
             parts = [rng.choice(words["shadow" if odd else "empty"][kind])]
-        text = ". ".join(p.format(place=place) if "{place}" in p else p for p in parts)
+        text = ". ".join(p.replace("{place}", place) for p in parts)     # not str.format: visitors may type braces
         return text[0].upper() + text[1:]
 
     def telemetry(self, zone, alt, battery, t, speed=0.0):
@@ -112,4 +125,5 @@ def random_night(seed, wording="dev"):
                                        rules=rules[0] if rules else []))
                     break
     return dict(id=f"random-{seed}", title=f"Random night {seed}", date=str(date(2026, 1, 1)), start="20:00", end="05:00", t0=t0, t1=t1,
-                wind=rng.uniform(2, 10), wording=wording, story="", actor=actors)
+                wind=rng.uniform(2, 10), wording=wording, story="", actor=actors,
+                expected=[dict(colour="white", make="Tata", zone=a["zone"], t0=a["t0"] - 1800, t1=a["t1"] + 1800) for a in actors if a["truth"] == "delivery"])

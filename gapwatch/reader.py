@@ -18,15 +18,18 @@ PHRASES = {  # joined before splitting into words
     "wide open": "open", "not moving": "still", "delivery truck": "delivery truck", "id badge": "badge",
     "hanging around": "loitering", "standing around": "loitering",
     "lurking around": "loitering", "trying the": "forcing the", "break into": "forcing", "breaking into": "forcing",
+    "dead body": "person lying", "no one": "nobody", "no-one": "nobody", "gas leak": "gasleak", "leaking gas": "gasleak",
+    "drone flying": "strangedrone", "drone hovering": "strangedrone", "unknown drone": "strangedrone", "another drone": "strangedrone",
     "set alight": "fire", "heat plume": "heatplume", "on fire": "fire",
 }
 NOUNS = {
     "person": "person man woman men women people someone somebody intruder stranger individual adult human guy boy girl "
               "teenager youth suspect trespasser burglar thief guard watchman officer worker employee staff technician "
-              "courier driver visitor cleaner engineer figure",
+              "courier driver visitor cleaner engineer figure child children kid boys girls guards",
     "vehicle": "vehicle car truck van lorry pickup f150 bus motorcycle motorbike bike scooter suv sedan jeep trailer tractor",
     "animal": "dog cat animal cow goat fox bird deer monkey boar puppy hound cattle",
     "fire": "fire flames flame smoke blaze burning heatplume",
+    "hazard": "explosion explosions exploded blast gasleak flood flooding flooded strangedrone",
     "object": "tarp tarpaulin bag sheet box branch cardboard shadow shadows steam vapour vapor plastic leaves litter",
     "unclear": "shape blob smudge something silhouette outline patch blur cloud haze movement heatsource plume",
 }
@@ -34,14 +37,16 @@ KIND = {w: k for k, ws in NOUNS.items() for w in ws.split()}
 SAME = {"lorry": "truck", "pickup": "truck", "f150": "truck", "motorbike": "motorcycle", "bike": "motorcycle",
         "puppy": "dog", "hound": "dog", "cattle": "cow", "tarpaulin": "tarp", "sheet": "tarp", "plastic": "tarp",
         "flames": "fire", "flame": "fire", "blaze": "fire", "burning": "fire", "shadows": "shadow",
-        "vapour": "steam", "vapor": "steam", "sedan": "car", "jeep": "suv"}
-ROLE = {"guard": "guard", "watchman": "guard", "officer": "guard", "worker": "staff", "employee": "staff",
+        "explosions": "explosion", "exploded": "explosion", "blast": "explosion", "gasleak": "gas leak", "flood": "flooding", "flooded": "flooding",
+        "strangedrone": "unknown drone", "vapour": "steam", "vapor": "steam", "sedan": "car", "jeep": "suv"}
+ROLE = {"guard": "guard", "guards": "guard", "watchman": "guard", "officer": "guard", "worker": "staff", "employee": "staff",
         "staff": "staff", "technician": "staff", "cleaner": "staff", "engineer": "staff", "uniform": "staff",
         "badge": "staff", "hivis": "staff", "courier": "courier", "delivery": "courier"}
 ACT = {
     "cutting": "cutting cut cuts sawing slicing",
-    "climbing": "climbing climb climbs climbed scaling jumping",
+    "climbing": "climbing climb climbs climbed scaling jumping jumped",
     "forcing": "forcing force forced prying breaking picking tampering jemmying",
+    "fighting": "fighting fight fights punching attacking attacked beating stabbing",
     "loitering": "loitering loiter loiters lurking waiting pacing",
     "crouching": "crouched crouching kneeling hiding",
     "lying": "lying collapsed unconscious fallen",
@@ -51,7 +56,7 @@ ACT = {
 }
 ACTIVITY = {w: a for a, ws in ACT.items() for w in ws.split()}
 TOOLS = {"boltcutters": "bolt cutters", "cutters": "cutters", "crowbar": "crowbar", "prybar": "crowbar", "ladder": "ladder",
-         "saw": "saw", "grinder": "grinder", "hammer": "hammer", "pliers": "pliers", "knife": "knife", "gun": "gun"}
+         "saw": "saw", "grinder": "grinder", "hammer": "hammer", "pliers": "pliers", "knife": "knife", "gun": "gun", "rifle": "gun", "pistol": "gun", "sword": "knife", "machete": "knife"}
 COLOURS = set("black white blue red green grey gray silver yellow orange brown dark navy beige".split())
 MAKES = {"ford": "Ford", "f150": "Ford F150", "transit": "Ford Transit", "tata": "Tata", "toyota": "Toyota", "mahindra": "Mahindra",
          "honda": "Honda", "bmw": "BMW", "maruti": "Maruti", "volvo": "Volvo"}
@@ -67,7 +72,8 @@ through from into for close next behind beside there this that it as has have mo
 weak growing steady hand hands lights light headlights engine night day dark torch lock wire ground thick heavy rising hot cold details detail
 see too far far away side front back area zone one two three another second both other only just position usual unusual activity blowing wind
 caught loose wearing holding carrying using camera image frame drone view visible seen spotted appears looks like left closed shut unlit wide
-company vent tree flapping sniffing rounds grey sized against usual slowly quickly nearby outside inside who while tight group human member id mid""".split())
+company vent tree flapping sniffing rounds grey sized against usual slowly quickly nearby outside inside who while tight group human member id mid
+flying crying frying hiking parting walling guarded trunk throwing threw taking photos alone over running""".split())
 VOCAB = sorted(w for w in {*KIND, *ACTIVITY, *TOOLS, *ROLE, *CLOTHES, *PLACES, *OPEN, *EMPTY} if len(w) >= 5)
 KNOWN = {*KIND, *ACTIVITY, *TOOLS, *ROLE, *CLOTHES, *PLACES, *OPEN, *EMPTY, *FILLER, *NEGATE, *HEDGE, *COLOURS, *MAKES}
 
@@ -77,7 +83,8 @@ def _fix(word):
     """Correct a small typo ("persn" -> "person"). Words we know are never changed ("main" is not "man")."""
     if word in KNOWN or len(word) < 5 or word.isdigit():
         return word
-    close = difflib.get_close_matches(word, VOCAB, n=1, cutoff=0.82)
+    # a real typo almost never changes the first letter; without this "flying" became "lying" and "crying" became "prying"
+    close = difflib.get_close_matches(word, [v for v in VOCAB if v[0] == word[0]], n=1, cutoff=0.82)
     return close[0] if close else word
 
 
@@ -94,10 +101,13 @@ def _read(text):
     low = low.replace("isn't", "isnt").replace("grey cloud", "cloud")
     out, unknown, empty, denied, doubt = [], [], False, False, False
     for clause in re.split(r"[,.;:!?]| but | while ", low):
+        if any(ch.isalpha() and not ch.isascii() for ch in clause):
+            unknown.append("non-English text")
         words = _words(clause)
         if not words:
             continue
-        unknown += [w for w in words if w not in KNOWN and not w.isdigit()]
+        # a corrected typo still counts as unknown, so the language model gets to check the guess
+        unknown += [w for w in re.findall(r"[a-z0-9]+", clause) if w not in KNOWN and not w.isdigit()]
         empty |= bool(EMPTY & set(words))
         # a negation covers the next four words: "no person seen", "not a dog"
         off = {j for i, w in enumerate(words) if w in NEGATE for j in range(i + 1, i + 5)}
@@ -107,7 +117,7 @@ def _read(text):
         clause_items, plural = [], 1
         for i, w in live:
             kind = KIND.get(w)
-            if w in ("two", "both", "another", "second"):
+            if w in ("two", "three", "both", "another", "second"):
                 plural = 2
             if not kind or (w == "plastic" and "bag" in words):
                 continue
@@ -133,7 +143,7 @@ def _read(text):
         roles = [ROLE[w] for w in live_words if w in ROLE]
         opened = OPEN & set(live_words) and {"gate", "door", "entrance"} & set(words)
         # an action or tool with no actor still means a person: "trying the lock with a crowbar"
-        strong = [a for a in acts if a in ("cutting", "climbing", "forcing", "loitering", "crouching", "lying")]
+        strong = [a for a in acts if a in ("cutting", "climbing", "forcing", "loitering", "crouching", "lying", "fighting")]
         if (strong or tools) and not any(c["kind"] in ("person", "animal") for c in clause_items) \
                 and not any(o.kind in ("person", "animal") for o in out):
             clause_items = [c for c in clause_items if c["kind"] != "unclear"] + [dict(kind="person", label="person", make=None, at=0)]
@@ -173,7 +183,7 @@ def _attributes(r, c, live, acts, roles, tools, has_person, text):
     if r.kind == "person":
         r.role = "guard" if "guard" in roles else roles[0] if roles else None
         r.clothing = next((w for w in words if w in CLOTHES and w != "gloves"), None)
-        r.activity = next((a for a in ("cutting", "climbing", "forcing", "lying", "loitering") if a in acts),
+        r.activity = next((a for a in ("cutting", "climbing", "forcing", "fighting", "lying", "loitering") if a in acts),
                           next((a for a in acts if a not in ("parked", "driving")), None))
         r.tools = tools
         if r.clothing:

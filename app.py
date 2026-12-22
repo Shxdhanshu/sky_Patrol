@@ -25,6 +25,15 @@ from gapwatch.watch import run
 from gapwatch.world import WATCHES, WORDING
 
 app = FastAPI(title="SkyPatrol")
+
+
+@app.middleware("http")
+async def safe_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer"})
+    return response
+
+
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 jobs = Jobs(Client(), Cache())
 Zone = Literal["main_gate", "garage", "parking", "loading_bay", "east_fence", "north_fence", "chemical_store"]
@@ -44,6 +53,8 @@ class Session(BaseModel):
     watch: str = "night-17"
     second_look: bool = True
     gap_aware: bool = True
+    sensors: bool = False                                   # vibration sensors on the two fences
+    wind: float | None = Field(None, ge=0, le=30)           # try other weather, m/s
     inputs: list[Input] = Field(default_factory=list, max_length=12)
     decisions: dict[str, Literal["approved", "declined"]] = Field(default_factory=dict, max_length=60)
     verdicts: dict[str, Literal["confirmed", "false_alarm"]] = Field(default_factory=dict, max_length=60)
@@ -95,18 +106,23 @@ def recorded():
 def replay(s: Session):
     if s.watch not in WATCHES:
         raise HTTPException(404, "No such watch.")
-    if s.second_look and s.gap_aware and not s.inputs and not s.decisions and not s.verdicts:
+    if s.second_look and s.gap_aware and not s.inputs and not s.decisions and not s.verdicts and not s.sensors and s.wind is None:
         return recorded()[s.watch]
     for i in s.inputs:
         if i.type == "sighting" and (len(i.text.strip()) < 3 or i.zone == "dock" or i.truth and i.truth not in WORDING["dev"]):
             raise HTTPException(422, "A sighting needs a place and a short description.")
-    typed = {i.text for i in s.inputs}
+    typed, seen = {i.text for i in s.inputs}, {}
 
     def read(text):     # only words typed by the visitor may trigger a live model call
-        return jobs.read(text, live=text in typed or (text[:1].lower() + text[1:]) in typed)
+        if text not in seen:    # the same words come back on every look; ask the model once, even if it fails
+            live = any(text.startswith((x, x[:1].upper() + x[1:])) for x in typed) and time.time() < limit_at
+            seen[text] = jobs.read(text, live=live)
+        return seen[text].model_copy(deep=True)
+    limit_at = time.time() + 12
 
-    out = run(s.watch, s.second_look, s.gap_aware, inputs=[i.model_dump() for i in s.inputs], decisions=s.decisions,
-              history=recorded()[s.watch]["history_before"], read=read)
+    w = WATCHES[s.watch] if s.wind is None else dict(WATCHES[s.watch], wind=s.wind)
+    out = run(w, s.second_look, s.gap_aware, inputs=[i.model_dump() for i in s.inputs], decisions=s.decisions,
+              history=recorded()[s.watch]["history_before"], read=read, sensors=s.sensors)
     if s.verdicts:
         for inc in out["incidents"]:
             v = s.verdicts.get(inc["id"])
@@ -170,6 +186,8 @@ def api_picture(p: Picture, request: Request):
         data = base64.b64decode(p.data, validate=True)
     except binascii.Error:
         raise HTTPException(422, "That file could not be read as a picture.") from None
+    if not (data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n" or data[:4] == b"RIFF" and data[8:12] == b"WEBP") or len(data) < 200:
+        raise HTTPException(422, "That file is not a JPEG, PNG or WebP picture.")
     try:
         text = jobs.picture(data, p.mime)
     except LLMUnavailable as e:

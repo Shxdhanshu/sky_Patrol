@@ -9,7 +9,7 @@ from gapwatch.site import LABELS, ZONES, clock, parse_clock
 
 SCHEMA = """
 create table watches(id text primary key, night text, title text, t0 real, t1 real);
-create table frames(id text primary key, watch text, t real, clock text, zone text, view text, text text, lat real, lon real, alt real, battery real, wind real);
+create table frames(id text primary key, watch text, t real, clock text, zone text, view text, text text, lat real, lon real, alt real, battery real, wind real, note text);
 create table events(watch text, t real, clock text, zone text, frame text, text text);
 create table sightings(frame text, watch text, t real, zone text, kind text, label text, colour text, make text, activity text, role text, says text);
 create table alerts(id text primary key, watch text, t real, clock text, zone text, severity text, rule text, says text, title text, why text, frames text, incident text, advice text, withdrawn text);
@@ -41,8 +41,8 @@ class Index:
             if not s["id"] or not s["zone"]:
                 continue
             x = s["telemetry"]
-            d.execute("insert into frames values(?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (s["id"], w, s["t"], s["clock"], s["zone"], s["view"], s["text"], x["lat"], x["lon"], x["alt"], x["battery"], x["wind"]))
+            d.execute("insert into frames values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (s["id"], w, s["t"], s["clock"], s["zone"], s["view"], s["text"], x["lat"], x["lon"], x["alt"], x["battery"], x["wind"], self._outcome(r, s)))
             if self.has_fts:
                 d.execute("insert into frames_fts values(?,?,?)", (s["id"], w, s["text"]))
             d.executemany("insert into sightings values(?,?,?,?,?,?,?,?,?,?,?)",
@@ -57,6 +57,14 @@ class Index:
                                                                             e["make"], e["role"], e["activity"], e["name"], frame))
         d.commit()
         return self
+
+    @staticmethod
+    def _outcome(r, s):
+        """A high night view is only a first impression. Say what the closer look found, so nobody quotes the impression as fact."""
+        if not s.get("weak") or all(q["kind"] == "object" or q.get("role") == "guard" for q in s["readings"]):
+            return None
+        q = next((q for q in r["questions"] if q["zone"] == s["zone"] and q["opened"] <= s["t"] <= (q["closed"] or r["end"])), None)
+        return f"first impression from high up, not confirmed. Closer look: {q['answer']}" if q else None
 
     def search_text(self, query, watch=None, limit=20):
         """Fast full-text lookup using SQLite FTS5 when available, falling back to LIKE."""
@@ -97,13 +105,20 @@ class Index:
         if not w:
             raise ValueError(f"unknown watch {watch!r}, use one of {', '.join(self.runs)}")
         t0 = parse_clock(time_from, w["t0"]) if time_from else w["t0"]
-        t1 = parse_clock(time_to, t0) if time_to else w["t1"]
+        t1 = parse_clock(time_to, w["t0"]) if time_to else w["t1"]
+        ran = f"this watch only ran from {clock(w['t0'])} to {clock(w['t1'])}"
+        if time_from and t0 > w["t1"]:      # e.g. 18:00 on a watch that started at 20:00
+            if not time_to or t1 > w["t1"]:
+                raise ValueError(f"{time_from} is outside the records: {ran}")
+            t0 = w["t0"]
+        if time_to and not time_from and t1 > w["t1"]:
+            t1 = w["t1"]
         return max(t0, w["t0"]), min(max(t1, t0), w["t1"])
 
     # ---- the lookups; people, the offline answerer and the LLM all use these same ones ----
     def find(self, thing=None, zone=None, watch=None, time_from=None, time_to=None, limit=12):
         """Frames where something was seen. thing can be an object ("truck"), a colour, a make, an action or any word."""
-        sql, args = "select f.id, f.watch, f.clock, f.zone, f.view, f.text, group_concat(s.says, '; ') says from frames f join sightings s on s.frame = f.id where 1=1", []
+        sql, args = "select f.id, f.watch, f.clock, f.zone, f.view, f.text, f.note, group_concat(s.says, '; ') says from frames f join sightings s on s.frame = f.id where 1=1", []
         for word in (thing or "").lower().replace("-", "").split():
             word = {"people": "person", "anyone": "person", "someone": "person", "anybody": "person", "vehicles": "vehicle", "animals": "animal"}.get(word, word)
             word = word[:-1] if word.endswith("s") and word[:-1] in KIND else word
@@ -125,6 +140,8 @@ class Index:
         rows = self._rows(sql + " group by f.id order by f.watch, f.t", args)
         for r in rows:
             r["place"] = LABELS[r["zone"]]
+            if not r["note"]:
+                del r["note"]
         step = max(1, len(rows) // max(1, limit))
         return dict(total=len(rows), nights=sorted({r["watch"] for r in rows}), frames=rows[::step][:limit])
 
@@ -188,7 +205,7 @@ class Index:
 
     def objects(self, watch=None):
         """Everything seen, with counts of frames."""
-        sql = "select kind, label, colour, make, count(distinct frame) frames from sightings where kind != 'unclear'"
+        sql = "select kind, label, colour, make, count(distinct frame) frames from sightings where kind != 'unclear' and frame in (select id from frames where note is null)"
         rows = self._rows(sql + (" and watch = ?" if watch else "") + " group by kind, label, colour, make order by frames desc limit 25", [watch] if watch else [])
         return dict(total=len(rows), things=rows)
 
@@ -208,7 +225,7 @@ class Index:
         frames = [s for s in r["steps"] if s["id"]]
         return dict(watch=watch, title=r["title"], night=r["night"], start=clock(r["start"]), end=clock(r["end"]), looks=len(frames),
                     incidents=incidents, unclear_sightings=unclear, places=places, max_wind=max((s["telemetry"]["wind"] for s in frames), default=None),
-                    times_charged=sum(s["view"] == "dock" for s in r["steps"]))
+                    grounded_by_wind_min=r["grounded_min"], times_charged=sum(s["view"] == "dock" for s in r["steps"]))
 
     def timeline(self, watch, time_from=None, time_to=None, zone=None):
         """What the agent logged, in order. Routine "still there" lines are left out."""

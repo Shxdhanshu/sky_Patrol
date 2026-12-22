@@ -22,3 +22,18 @@ Engineering notes and defects caught during development and live testing of **Sk
 | A van parked all night was logged as two visits | Checking visit counts against the scenario | A blurry view no longer counts as proof that something left |
 | Every page returned 404 on Vercel | Running Vercel's build locally | Removed the catch-all rewrite in `vercel.json` |
 | Redundant condition in `app.py` | Code review | Simplified `text[:1] + text[1:] in typed` to `text in typed` |
+
+## Loopholes Found by Attacking the Live Site
+| What I tried | What went wrong | Fix |
+|---|---|---|
+| "A guard is cutting the fence" | No break-in alert | Uniforms no longer excuse serious acts |
+| Explosion, gas leak, flooding | Read as empty or unclear | New `hazard` rule |
+| Gun, fight, unknown drone, dead body | No matching alert | New rules and words |
+| "flying" and "crying" | Spelling fixer turned them into "lying" and "prying" | Only fixes words with the same first letter |
+| "No one is cutting the fence" | Needed a check that it stays quiet | Added as a test |
+| `{x}` typed as a sighting | Server error 500 | Text is inserted safely |
+| Night with too much wind to fly | Said "no incidents" | Says "not monitored" |
+| "Did the drone crash?", "What happens tomorrow?" | "Yes, in N frames" | Each kind of question has its own answer |
+| A broken photo | Rested Gemini for everyone | File is checked first |
+| `/api/health` | Showed rejected user text | Shows only the reason |
+| Slow Gemini | Answers took up to 26 s | Shorter limits and a faster switch to Groq |
