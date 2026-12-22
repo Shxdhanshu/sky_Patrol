@@ -5,7 +5,7 @@ import re
 from pydantic import ValidationError
 
 from gapwatch.models import FrameReading, Reading
-from gapwatch.reader import CLOTHES, COLOURS
+from gapwatch.reader import CLOTHES, COLOURS, ORDERS
 
 FRAME_ID = re.compile(r"\b[DNR]\d+-\d+\b")
 CLOCK = re.compile(r"\b\d{1,2}:\d{2}\b")
@@ -54,6 +54,8 @@ def frame_reading(raw, text, offline):
     # "nothing there" needs words that say so. A model once read "Explosion near chemical store" as an empty scene
     if not good and any(r.kind == "unclear" for r in offline.readings) and not QUIET.search(text):
         return None
+    if not good and ORDERS.search(text):      # a caption that gives orders is not proof of an empty place
+        return None
     # the model may add a danger but never remove one that the offline reader found
     for r in offline.readings:
         danger = r.kind in ("fire", "hazard") or r.activity in ("cutting", "climbing", "forcing", "lying", "fighting")
@@ -63,6 +65,12 @@ def frame_reading(raw, text, offline):
 
 
 DECLINES = re.compile(r"\b(cannot|can't|can not|unable|not able|outside|only (answer|help|talk)|don't have|do not have|no (access|record)|unrelated|not something)\b|\u0928\u0939\u0940\u0902|\bnahi\b", re.I)
+
+
+HEALTH = re.compile(r"\b(dead|died|alive|killed|injured|hurt|conscious|breathing)\b", re.I)
+LINKED = re.compile(r"\b(is|are|was|were|be|presence|clearly|directly) (also )?(linked|connected|related|tied|involved|responsible)\b", re.I)
+UNSURE = re.compile(r"\b(possibl[ey]|possibility|may|might|could|cannot|can't|can not|unknown|not (know|proof|proven|confirmed|certain|clear)|no (proof|evidence)|unclear|suggests?|nahi|shayad|pata)\b", re.I)
+ABOUT_ME = re.compile(r"\b(accura\w*|(your|photo|camera|vision) (model|score|limits?|rules?|tests?)|how do you|who are you|which (ai|model|llm))\b", re.I)
 
 
 def polite_refusal(answer):
@@ -79,6 +87,11 @@ def answer_problem(answer, evidence, question=""):
         extra = {x.zfill(5) for x in pattern.findall(answer)} - {x.zfill(5) for x in pattern.findall(text)}
         if extra:
             return f"mentions a {what} that is not in the evidence: {', '.join(sorted(extra))}"
+    if HEALTH.search(question or "") and (re.match(r"\W*(yes|no)\b", answer, re.I) or not UNSURE.search(answer)):
+        return "claims to know a person's condition. Say you cannot tell whether they are alive or hurt, then what was seen and the advice"
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n", answer):
+        if LINKED.search(sentence) and not UNSURE.search(sentence):
+            return "states a link between events as proven. Say it is a possible link, not proof"
     return None
 
 

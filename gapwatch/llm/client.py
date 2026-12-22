@@ -2,6 +2,7 @@
 retry/failover, daily caps, sanitized error bodies, and per-provider telemetry."""
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -24,6 +25,9 @@ PROVIDERS = {   # USD per 1M tokens (input, output)
         sees_pictures=False,
     ),
 }
+# Free limits are counted per model, so a spare model keeps the AI on when the first one is busy. Same key, tried after both main models.
+for _name, _model, _of in (("groq-spare", "openai/gpt-oss-20b", "groq"), ("gemini-spare", "gemini-3.1-flash-lite", "gemini"), ("groq-spare2", "qwen/qwen3.8-27b", "groq")):
+    PROVIDERS[_name] = dict(PROVIDERS[_of], model=_model)
 TRY_AGAIN = {429, 500, 502, 503, 504}
 
 
@@ -61,10 +65,31 @@ def _extract_error(response, secret=""):
                 msg = str(body["message"])
     except (ValueError, TypeError):
         msg = (response.text or "")[:120]
-    msg = " ".join(msg.split())[:140]
+    msg = re.sub(r"\borg[_-]\w+", "[hidden]", " ".join(msg.split()))[:140]      # this text is shown on a public page
     if secret and len(secret) > 6:
         msg = msg.replace(secret, "[REDACTED]")
     return f"HTTP {response.status_code}" + (f": {msg}" if msg else "")
+
+
+def _rest(response):
+    """Seconds to leave a busy model alone: what it asks for, or a minute."""
+    try:
+        return min(max(float(response.headers.get("retry-after", "")), 2), 3600)
+    except ValueError:
+        return 60
+
+
+def _allow_null(tools):
+    """Groq's models fill optional fields with null, and Groq then refuses its own model's call. Say that null is fine."""
+    out = json.loads(json.dumps(tools))
+    for t in out:
+        p = t["function"]["parameters"]
+        for name, field in p["properties"].items():
+            if name not in p["required"]:
+                field["type"] = [field["type"], "null"]
+                if "enum" in field:
+                    field["enum"].append(None)
+    return out
 
 
 class LLMUnavailable(Exception):
@@ -89,6 +114,7 @@ class Client:
 
     def ready(self, picture=False):
         order = [p.strip() for p in (self.env.get("LLM_ORDER") or "gemini,groq").split(",") if p.strip()]
+        order += [p for p in PROVIDERS if "-" in p and p.split("-")[0] in order]
         return [
             p for p in order
             if p in PROVIDERS and self._key(p)
@@ -128,7 +154,7 @@ class Client:
         )
 
     def ask(self, messages, job, tools=None, as_json=False, picture=False, only=None, deadline=None):
-        """Try each provider in order, twice each. Returns the assistant message dict.
+        """Try each provider in order, twice each (spare models once). Returns the assistant message dict.
 
         only = use just this provider. deadline = time.time() after which no new request may start."""
         providers = [p for p in self.ready(picture) if only in (None, p)]
@@ -148,10 +174,11 @@ class Client:
             api_key = self._key(name)
             body = dict(model=self.model_for(name), messages=messages, temperature=0)
             if tools:
-                body["tools"] = tools
+                body["tools"] = _allow_null(tools) if name.startswith("groq") else tools
             if as_json:
                 body["response_format"] = {"type": "json_object"}
-            for attempt in range(2):
+            rest = 60
+            for attempt in range(1 if "-" in name else 2):
                 began = time.time()
                 left = deadline - began if deadline is not None else 60
                 if left < 2:
@@ -171,7 +198,7 @@ class Client:
                         tokens = (use.get("prompt_tokens", 0), use.get("completion_tokens", 0))
                         self._note(name, job, began, tokens, p["price"])
                         return message
-                    problem = f"{name} {_extract_error(r, api_key)}"
+                    problem, rest = f"{name} {_extract_error(r, api_key)}", _rest(r)
                     # Groq answers 400 when the model writes a broken tool call; asking again usually works
                     bad_call = r.status_code == 400 and "tool" in problem.lower()
                     again = r.status_code in TRY_AGAIN or bad_call
@@ -184,7 +211,7 @@ class Client:
                 if not again or (backup and not bad_call):
                     break
                 time.sleep(self.pause * (attempt + 1))
-            self.resting[name] = time.time() + (60 if "429" in problem or "401" in problem or "403" in problem else 15)
+            self.resting[name] = time.time() + (rest if "429" in problem or "401" in problem or "403" in problem else 15)
         raise LLMUnavailable(problem)
 
     def check(self):

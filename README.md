@@ -23,7 +23,7 @@ Every extra look costs battery and time that another place goes unwatched. SkyPa
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5%20Search-003B57?logo=sqlite&logoColor=white)
 ![Gemini + Groq](https://img.shields.io/badge/LLM-Gemini%20%E2%86%92%20Groq%20Fallback-f59e0b)
-![CI](https://img.shields.io/badge/tests-200%20passing-10b981)
+![CI](https://img.shields.io/badge/tests-215%20passing-10b981)
 
 ---
 
@@ -60,7 +60,7 @@ These nights are computer-made, so the scores compare the versions with each oth
 
 ## Key Features
 
-- **Cheap-first hybrid parsing:** Fast deterministic parser handles known phrasing in <1 ms; unfamiliar wording routes to **Gemini** with automatic failover to **Groq** on `429`/`5xx`/timeouts.
+- **Cheap-first hybrid parsing:** Fast deterministic parser handles known phrasing in <1 ms; unfamiliar wording routes to **Gemini** with automatic failover to **Groq** on `429`/`5xx`/timeouts, then to three spare models with their own free limits.
 - **Evidence-checked LLM guardrails:** LLM outputs must pass Pydantic schema validation, exact substring quoting, and cannot erase a danger found offline. Q&A answers must cite real frame IDs and timestamps returned by SQLite tools.
 - **Deterministic alert rules (`data/rules.toml`):** Models only describe frames — fixed rules decide severity, incidents, and required human approvals.
 - **Operator verdicts with a hard safety floor:** Operators can confirm incidents or dismiss suppressible `medium`/`high` alerts as false alarms. Critical rules (such as `breach`, `tools`, `fire`, `weapon`, `hazard`, `person_down`) can never be silenced.
@@ -135,7 +135,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 cp .env.example .env   # optional: add GEMINI_API_KEY and/or GROQ_API_KEY
 uvicorn app:app --reload   # http://localhost:8000
-pytest -q                  # 200 tests, runs fully offline
+pytest -q                  # 215 tests, runs fully offline
 ```
 
 `.env` is automatically loaded by `gapwatch/llm/client.py` (zero extra dependencies) and ignored by `.gitignore`. **Never commit API keys.**
@@ -173,7 +173,7 @@ Set these environment variables in your host's dashboard (never in Git):
 
 - `GEMINI_API_KEY` *(optional)* — primary provider (`gemini-3.5-flash-lite`, supports image analysis)
 - `GROQ_API_KEY` *(optional)* — automatic fallback (`openai/gpt-oss-120b`)
-- `LLM_ORDER` — defaults to `gemini,groq`
+- `LLM_ORDER` — defaults to `gemini,groq`. Spare models (`openai/gpt-oss-20b`, `gemini-3.1-flash-lite`, `qwen/qwen3.8-27b`) follow by themselves
 - `LLM_DAILY_CAP` — defaults to `400`
 
 ---
@@ -192,13 +192,13 @@ Set these environment variables in your host's dashboard (never in Git):
 - A crying child has no rule of its own. It only shows up as someone staying too long.
 - On the Friday watch (wording the reader never saw) the replay misses a lock being forced and raises one false alarm about haze.
 - Offline, text in other languages goes to a person instead of being read.
-- Free Gemini and Groq quotas can run out. The site then falls back to simpler offline answers.
+- Free Gemini and Groq limits can still run out. Three spare models on the same keys make this rarer. After that the site gives simpler built-in answers, in English only.
 - Without AI, unusual questions are matched by word patterns. A question worded in a new way can still get a general answer.
 - Rate limiting (`app.py`) is in-memory per server process.
 
 ## How AI Was Used
 
-AI tools were allowed for this assignment. Claude wrote most of the first version of the code, the tests and these documents from my prompts. It also attacked the live site to look for loopholes and wrote the fixes. It then designed and wrote the current page, and wrote and trained the photo model. The log of what broke and what changed is in [docs/PROMPT_LOG.md](docs/PROMPT_LOG.md).
+AI tools were allowed for this assignment. Claude wrote most of the first version of the code, the tests and these documents from my prompts. It also attacked the live site to look for loopholes and wrote the fixes. It then designed and wrote the current page, and wrote and trained the photo model. My prompts, what broke and what changed are in [docs/PROMPT_LOG.md](docs/PROMPT_LOG.md).
 
 At run time, Gemini and Groq read unfamiliar wording, describe uploaded photos and answer questions. They never decide an alert. The rules file does.
 

@@ -1,7 +1,7 @@
 {
  "nights": 200,
  "first_seed": 9000,
- "built": "2026-12-22",
+ "built": "2026-12-23",
  "python": "3.13.18",
  "dev": {
   "Fixed loop": {
@@ -1569,8 +1569,8 @@
  },
  "scale": {
   "frames": 2373,
-  "ms_per_frame": 0.08,
-  "frames_per_second": 13331,
+  "ms_per_frame": 0.06,
+  "frames_per_second": 17430,
   "looks_per_month": 37968,
   "share_needing_llm": 0.55,
   "text_dollars_month": 9.07,

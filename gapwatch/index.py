@@ -225,8 +225,10 @@ class Index:
         places = [dict(place=LABELS[z], alerts=sum(a["zone"] == z and not a["withdrawn"] for a in r["alerts"]), looks=len(c["looks"]),
                        unwatched_min=c["unwatched_min"], longest_gap_min=c["longest_min"], risk_weight=ZONES[z]["risk"]) for z, c in r["coverage"].items()]
         frames = [s for s in r["steps"] if s["id"]]
+        top = min(places, key=lambda p: (-p["alerts"], -p["unwatched_min"] * p["risk_weight"]))
         return dict(watch=watch, title=r["title"], night=r["night"], start=clock(r["start"]), end=clock(r["end"]), looks=len(frames),
-                    incidents=incidents, unclear_sightings=unclear, places=places, max_wind=max((s["telemetry"]["wind"] for s in frames), default=None),
+                    incidents=incidents, unclear_sightings=unclear, places=places,
+                    riskiest_place=dict(place=top["place"], why=f"{top['alerts']} alerts, unwatched for {top['unwatched_min']} min in total. Alerts count first, then unwatched time x risk"), max_wind=max((s["telemetry"]["wind"] for s in frames), default=None),
                     grounded_by_wind_min=r["grounded_min"], times_charged=sum(s["view"] == "dock" for s in r["steps"]))
 
     def timeline(self, watch, time_from=None, time_to=None, zone=None):

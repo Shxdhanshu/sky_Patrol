@@ -76,7 +76,7 @@ class Picture(BaseModel):
     mime: Literal["image/jpeg", "image/png", "image/webp"]
 
 
-hits = defaultdict(deque)
+hits, answered = defaultdict(deque), {}
 
 
 def limit(request, name, per_minute):
@@ -142,7 +142,7 @@ def public(r):
 @app.get("/api/site")
 def site():
     return dict(name=SITE["name"], zones=ZONES, rules=RULES, llm=jobs.client.status()["on"],
-                llm_providers=jobs.client.status()["providers"],
+                llm_providers=[p for p in jobs.client.status()["providers"] if "-" not in p],
                 watches=[dict(id=k, title=w["title"], story=w["story"], start=w["t0"], end=w["t1"]) for k, w in WATCHES.items()])
 
 
@@ -165,10 +165,17 @@ def api_search(q: str, request: Request, watch: str | None = None):
 @app.post("/api/ask")
 def api_ask(q: Question, request: Request):
     limit(request, "ask", 10)
+    first = q.session == Session(watch=q.session.watch) and not q.history       # nothing changed by this visitor, so the answer can be reused
+    key = (q.session.watch, " ".join(q.question.lower().split()))
+    if first and key in answered:
+        return answered[key]
     index, now = Index(), replay(q.session)
     for wid, r in recorded().items():
         index.add(now if wid == q.session.watch else r)
-    return ask(q.question, index, TITLES, q.session.watch, jobs, [h.model_dump() for h in q.history])
+    out = ask(q.question, index, TITLES, q.session.watch, jobs, [h.model_dump() for h in q.history])
+    if first and out["by"] == "llm" and len(answered) < 500:      # saves the free quota when many people click the same example
+        answered[key] = out
+    return out
 
 
 @app.post("/api/summary")

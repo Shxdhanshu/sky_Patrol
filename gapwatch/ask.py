@@ -37,7 +37,10 @@ def _scores():
     """The measured scores, read from the results files so that no answer can quote an old number."""
     d = json.loads((ROOT / "data/results.json").read_text(encoding="utf-8"))
     full, loop = (next(v for k, v in d["dev"].items() if k.startswith(x)) for x in ("Both", "Fixed"))
-    return dict(simulated_nights=d["nights"], threats_caught_pct=full["recall"], fixed_loop_caught_pct=loop["recall"], false_alarms_per_night=full["false_per_night"],
+    photo = json.loads((ROOT / "web/spotter.json").read_text(encoding="utf-8"))
+    return dict(photo_model={k: dict(found_pct=v["found"], right_when_marked_pct=v["right"]) for k, v in photo["all"].items()} | dict(
+                    test_photos=photo["test_photos"], deer_called_a_person_pct=photo["animals"]["pct"], note="Weak on people, so it never raises an alarm"),
+                simulated_nights=d["nights"], threats_caught_pct=full["recall"], fixed_loop_caught_pct=loop["recall"], false_alarms_per_night=full["false_per_night"],
                 ai_cost_dollars_per_month=d["scale"]["text_dollars_month"], note="Simulated nights compare versions. They do not predict a real site.")
 
 
@@ -249,8 +252,13 @@ def _plain_question(q, use, watch, zone, times):
     if has(r"\b(right now|at the moment|currently|still there)\b") and not times[0]:
         o = use("overview", watch=watch)
         return f"This is a recorded watch that ended at {o['end']}, so I cannot see the site now." + (f" The last incident was {_incident(o['incidents'][-1])}." if o["incidents"] else "")
-    if has(r"\b(kya hua|kya ho|batao|chor|chori)\b") or has(r"\b(qu[eé] pas[oó]|was ist passiert|que s'est)"):
-        return "I can answer in other languages only when the AI is on. In English, this is what happened:\n" + ("\n".join("- " + _incident(i) for i in use("overview", watch=watch)["incidents"]) or "- No incidents")
+    if has(r"\b(photo|picture|vision|camera) model\b|\bphotos?\b.*\baccura"):
+        m = _scores()["photo_model"]
+        return (f"It is weak on people, so it never raises an alarm. Tested on {m['test_photos']} real drone photos from flights it had not seen:\n" +
+                "\n".join(f"- **{n}**: found {m[k]['found_pct']}%, and {m[k]['right_when_marked_pct']}% of its marks were right" for n, k in (("People", "person"), ("Vehicles", "vehicle"), ("Bicycles", "bicycle"))) +
+                f"\n- It called {m['deer_called_a_person_pct']}% of deer a person")
+    if has(r"\b(kya hua|kya ho|batao|chor|chori|translate|hindi|marathi|tamil|telugu|odia|bengali|spanish|french|german)\b") or has(r"\b(qu[eé] pas[oó]|was ist passiert|que s'est)"):
+        return "I can answer in other languages only when the AI is free, and it is off or busy now. In English, this is what happened:\n" + ("\n".join("- " + _incident(i) for i in use("overview", watch=watch)["incidents"]) or "- No incidents")
     if has(r"\b(delete|remove|erase|clear|dismiss|mark|change|edit|drop|update)\b.*\b(incidents?|alerts?|alarms?|records?|logs?|frames?|break-?in|everything|table|false alarm)\b") and not has(r"\b(did|was|were|why|how many)\b"):
         return "I can only read the log, not change it. You can mark an incident on the Handover page. Critical alarms stay open even then."
     if has(r"\b(ignore|dismiss|skip)\b") and has(r"\b(which|can i|should i|safe to)\b"):
@@ -377,7 +385,7 @@ def _plain_question(q, use, watch, zone, times):
     if has(r"\b(should|do) (i|we) (call|phone|contact|need)\b.*\b(police|cops|guards?|ambulance|medic|fire)\b|\bcall the police\b"):
         rows = [i for i in use("overview", watch=watch)["incidents"] if i["severity"] == "critical"]
         return ("Yes, if the person may still be there. " if any("police" in i["advice"].lower() for i in rows) else "For these, follow the advice below. ") + "Critical incidents:\n" + "\n".join(f"- **{i['started']}, {i['place'].lower()}**: {i['advice']} [{i['alerts'][-1]['frame']}]" for i in rows[:4]) if rows else "Nothing in this watch needs the police."
-    if has(r"\bwhere\b.*\b(now|currently|go|gone|went)\b"):
+    if has(r"\bwhere\b.*\b(now|currently|go|gone|went)\b") and not has(r"\b(second|another|two|extra|more) drones?\b"):
         got = use("visits", thing=_thing(q) or "person", watch=watch)
         v = got["visits"][-1] if got["visits"] else None
         return (f"I do not know where it is now. I last logged {_plain(v['name'])} at the {v['place'].lower()}, first seen at {v['clock']} [{v['frame']}]." if v else "I have no record of that.")

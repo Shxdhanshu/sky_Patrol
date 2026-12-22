@@ -92,7 +92,7 @@ class Jobs:
                     messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": name, "content": json.dumps(result, separators=(",", ":"))[:7000]})
                 continue
             text = (got.get("content") or "").strip()
-            problem = guard.answer_problem(text, [[u["args"], u["result"]] for u in used], question) if used else None if guard.polite_refusal(text) else "answered without looking anything up"
+            problem = guard.answer_problem(text, [[u["args"], u["result"]] for u in used], question) if used else None if guard.polite_refusal(text) and not guard.ABOUT_ME.search(question) else "answered without looking anything up"
             if not problem:
                 return dict(answer=text, used=used)
             self._reject("answer a question", problem)

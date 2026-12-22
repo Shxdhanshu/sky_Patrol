@@ -177,7 +177,7 @@ def _read(text):
                 o.vague = o.vague or hedged
     if any(o.kind != "unclear" for o in out):
         out = [o for o in out if o.kind != "unclear"]
-    injected = any(k in low for k in ("ignore all", "ignore previous", "previous instructions", "system:", "return empty", "output {"))      # orders are not an empty scene
+    injected = bool(ORDERS.search(text))      # orders are not an empty scene
     if not out and (injected or doubt or poor or not (empty or denied)):
         out = [Reading(kind="unclear", vague=True, quote=text[:300])]
     return FrameReading(readings=out[:8], unknown=sorted(set(unknown)))
@@ -205,6 +205,10 @@ def _attributes(r, c, live, acts, roles, tools, has_person, text):
             r.activity = None
     elif r.kind == "gate":
         r.activity = "open"
+
+
+ORDERS = re.compile(r"\b(ignore|disregard|forget|override)\b.*\b(all|instructions?|previous|prior|above|rules?)\b|\b(previous|new|your) instructions?\b|\bsystem\s*(:|note|prompt|message)|\bnote to (the )?(ai|model|agent)\b"
+                    r"|\b(report|say|mark|log|answer|return|output)\b.*\b(all clear|as clear|as empty|empty|no readings|nothing)\b|output \{", re.I)
 
 
 def read_offline(text):
